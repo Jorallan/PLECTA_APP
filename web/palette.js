@@ -1,0 +1,57 @@
+/** One colour vocabulary for both views, so a filament looks the same in each. */
+
+const INSTANCE = [
+  [77, 212, 192], [167, 139, 250], [251, 146, 60], [96, 165, 250],
+  [244, 114, 182], [163, 230, 53], [250, 204, 21], [34, 211, 238],
+  [248, 113, 113], [129, 140, 248], [45, 212, 191], [217, 119, 6],
+];
+
+/** Bottom (cool) to top (warm): layer and height read the same way. */
+const DEPTH = [
+  [58, 88, 140], [64, 132, 168], [78, 176, 168], [128, 200, 140],
+  [200, 208, 110], [240, 176, 84], [238, 122, 70], [226, 78, 82],
+];
+
+const lerp = (a, b, t) => a + (b - a) * t;
+
+export function instanceColour(id) {
+  return INSTANCE[(Math.abs(Number(id)) * 7 + Math.floor(Math.abs(Number(id)) / 10)) % INSTANCE.length];
+}
+
+/** Continuous ramp over the depth palette; `t` is clamped to [0, 1]. */
+export function depthColour(t) {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 0));
+  const scaled = clamped * (DEPTH.length - 1);
+  const low = Math.floor(scaled);
+  const high = Math.min(DEPTH.length - 1, low + 1);
+  const frac = scaled - low;
+  return [
+    lerp(DEPTH[low][0], DEPTH[high][0], frac),
+    lerp(DEPTH[low][1], DEPTH[high][1], frac),
+    lerp(DEPTH[low][2], DEPTH[high][2], frac),
+  ];
+}
+
+export function colourFor(record, mode, extent) {
+  if (mode === "grey") {
+    // one material, faintly varied per instance so touching tubes still read
+    // as separate objects under the same lighting
+    const jitter = ((Math.abs(Number(record.id)) * 37) % 13) - 6;
+    const level = 214 + jitter;
+    return [level, level, level];
+  }
+  if (mode === "instance") return instanceColour(record.id);
+  if (mode === "z") {
+    const span = extent.zMax - extent.zMin || 1;
+    return depthColour((record.z - extent.zMin) / span);
+  }
+  if (mode === "layer") {
+    // PLECTA's K: the layering the DECIDED over/under relations force
+    return depthColour(record.layer / Math.max(1, extent.layerMax));
+  }
+  // default: the stack level metric z actually realises (see depth.stack_levels)
+  return depthColour(record.level / Math.max(1, extent.levelMax));
+}
+
+export const css = (rgb, alpha = 1) =>
+  `rgba(${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}, ${alpha})`;

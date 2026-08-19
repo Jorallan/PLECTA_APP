@@ -1,0 +1,10 @@
+# The app itself.
+numpy>=1.24
+scipy>=1.10
+Pillow>=9.0
+
+# Optional: only needed to group a raw BINARY MASK into instances, which is
+# PLECTA's own code (C:\Repos\stubmatch, or set PLECTA_SOURCE). Every other
+# input format works without these.
+networkx>=3.0
+scikit-image>=0.21

@@ -1,0 +1,322 @@
+:root {
+  --bg: #0e1116;
+  --panel: #151a22;
+  --panel-2: #1b212b;
+  --line: #262e3a;
+  --text: #dde3ec;
+  --muted: #8b97a8;
+  --accent: #4dd4c0;
+  --accent-dim: #2b8b80;
+  --warn: #f0a35e;
+  --bad: #f0685e;
+  --radius: 8px;
+  --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+header h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+header h1 span { color: var(--accent); }
+
+.subtitle { color: var(--muted); font-size: 12px; }
+.spacer { flex: 1; }
+
+main {
+  display: grid;
+  grid-template-columns: 312px 1fr;
+  min-height: 0;
+}
+
+aside {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  padding: 0 10px 12px;
+}
+
+/* the one control that is always wanted stays in reach */
+.run-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0 8px;
+  background: var(--panel);
+}
+
+.run-bar button { flex: 1; }
+.run-bar .toggle { flex: 0 0 auto; gap: 5px; font-size: 11px; color: var(--muted); }
+.run-bar .toggle span { flex: none; }
+.run-note { margin: -4px 0 10px; min-height: 1em; }
+
+section.block {
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+section.block > h2 {
+  margin: 0;
+  padding: 6px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+section.block > h2:hover { color: var(--text); }
+section.block > h2 .chevron { transition: transform 0.12s ease; font-size: 9px; }
+section.block.collapsed > h2 .chevron { transform: rotate(-90deg); }
+section.block.collapsed > .block-body { display: none; }
+section.block > h2 .count { margin-left: auto; opacity: 0.55; font-weight: 600; }
+
+.block-body { padding: 8px 9px; display: grid; gap: 7px; }
+
+.field { display: grid; gap: 3px; position: relative; }
+.field > label { font-size: 11.5px; color: var(--text); }
+
+/* Help is one hover away instead of always on screen: the panel stays short,
+   and nothing is hidden from someone who wants it. */
+.field .help {
+  display: none;
+  position: absolute;
+  z-index: 6;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 2px;
+  padding: 7px 9px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text);
+  background: #0c1016;
+  border: 1px solid var(--accent-dim);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.field:hover .help, .field:focus-within .help { display: block; }
+.field.hidden { display: none; }
+
+/* number = slider inline with its value box */
+.numeric { display: grid; grid-template-columns: 1fr 58px; gap: 7px; align-items: center; }
+.numeric input[type="number"] { padding: 2px 4px; font-size: 11px; }
+
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+input[type="text"], select { padding: 3px 6px; font-size: 11.5px; }
+
+input[type="number"], input[type="text"], select {
+  background: #0f1319;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 6px;
+  font: inherit;
+  width: 100%;
+}
+
+input[type="number"] { font-family: var(--mono); text-align: right; }
+
+.toggle { display: flex; align-items: center; gap: 8px; }
+.toggle input { accent-color: var(--accent); width: 15px; height: 15px; }
+.toggle label, .toggle span { flex: 1; }
+
+button {
+  padding: 4px 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) { border-color: var(--accent-dim); color: #fff; }
+button:disabled { opacity: 0.45; cursor: default; }
+
+button.primary {
+  background: var(--accent-dim);
+  border-color: var(--accent-dim);
+  color: #04120f;
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) { background: var(--accent); }
+
+.row { display: flex; gap: 6px; flex-wrap: wrap; }
+.row > * { flex: 1; }
+
+.views { position: relative; min-width: 0; display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+.panes { position: relative; min-width: 0; display: grid; min-height: 0; }
+.panes[data-count="1"] { grid-template-columns: 1fr; }
+.panes[data-count="2"] { grid-template-columns: 1fr 1fr; }
+.panes[data-count="3"] { grid-template-columns: 1fr 1fr 1fr; }
+
+.layer-bar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 5px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 11px; color: var(--muted);
+}
+
+.layer-bar .tag { text-transform: uppercase; letter-spacing: 0.1em; font-size: 10px; }
+.layer-bar label { display: flex; align-items: center; gap: 5px; }
+.layer-bar input[type="range"] { width: 110px; }
+.layer-bar select { width: auto; padding: 2px 4px; font-size: 11px; }
+.layer-bar #layer-readout { font-family: var(--mono); color: var(--text); }
+.layer-bar .hint { font-size: 10.5px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pane { position: relative; min-width: 0; overflow: hidden; border-left: 1px solid var(--line); }
+.pane.hidden { display: none; }
+.pane canvas { display: block; width: 100%; height: 100%; }
+
+.pane-tag {
+  position: absolute; top: 8px; left: 10px;
+  font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--muted); pointer-events: none;
+}
+
+.overlay-controls {
+  position: absolute; top: 6px; right: 8px;
+  max-width: calc(100% - 16px);
+  display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap;
+  justify-content: flex-end;
+  background: rgba(14, 17, 22, 0.82);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.overlay-controls label { color: var(--muted); display: flex; align-items: center; gap: 4px; }
+.overlay-controls input[type="range"] { width: 62px; }
+.overlay-controls select { width: auto; padding: 2px 4px; font-size: 11px; }
+
+footer {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 7px 16px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+footer .stat b { color: var(--text); font-weight: 600; }
+footer .stat.bad b { color: var(--bad); }
+footer .stat.warn b { color: var(--warn); }
+
+#status { color: var(--muted); font-size: 12px; }
+#status.error { color: var(--bad); }
+#status.busy { color: var(--accent); }
+
+dialog {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  width: min(640px, 90vw);
+  padding: 0;
+}
+
+dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+dialog h3 { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+dialog .browse-body { padding: 10px 14px; max-height: 56vh; overflow-y: auto; }
+dialog .browse-foot { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+
+.browse-entry {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 8px; border-radius: 5px; cursor: pointer;
+  font-family: var(--mono); font-size: 12px;
+}
+
+.browse-entry:hover { background: var(--panel-2); }
+.browse-entry .badge { color: var(--accent); font-size: 10px; letter-spacing: 0.06em; }
+.browse-path { font-family: var(--mono); font-size: 11px; color: var(--muted); word-break: break-all; padding-bottom: 8px; }
+
+.pane-metrics {
+  position: absolute; bottom: 8px; left: 10px;
+  font-family: var(--mono); font-size: 11px; color: var(--text);
+  background: rgba(14, 17, 22, 0.8); border: 1px solid var(--line);
+  border-radius: 5px; padding: 3px 7px; pointer-events: none;
+}
+
+.layer-bar .toggle { gap: 4px; }
+.layer-bar .toggle input { width: 13px; height: 13px; }
+.layer-bar .toggle span { flex: none; }
+
+.scene-note { font-size: 11px; color: var(--warn); line-height: 1.4; }
+
+/* The crossing inspector: what the evidence said, and what overruled it. */
+.inspector {
+  position: fixed;
+  z-index: 40;
+  max-width: 340px;
+  padding: 9px 11px;
+  background: rgba(10, 13, 18, 0.96);
+  border: 1px solid var(--accent-dim);
+  border-radius: 7px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.inspector.hidden { display: none; }
+.inspector.pinned { pointer-events: auto; border-color: var(--accent); }
+.inspector h4 {
+  margin: 0 0 4px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.inspector .row { display: flex; gap: 8px; justify-content: space-between; }
+.inspector .row span:first-child { color: var(--muted); }
+.inspector .row b { font-family: var(--mono); font-weight: 600; }
+.inspector .verdict { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+.inspector .flip { color: var(--bad); }
+.inspector .abstain { color: var(--warn); }
+.inspector .hint { color: var(--muted); font-size: 10.5px; margin-top: 5px; }

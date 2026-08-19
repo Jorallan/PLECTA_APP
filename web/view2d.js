@@ -1,0 +1,293 @@
+/** Projection view: the registered image with the reconstructed instances on top.
+ *
+ * Everything here is display-only. It never calls the API and never triggers a
+ * rebuild -- panning, zooming and toggling layers must not be able to change a
+ * result.
+ */
+import { colourFor, css } from "./palette.js";
+
+export class ProjectionView {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.result = null;
+    this.image = null;
+    this.options = { showImage: true, showInstances: true, showCrossings: true,
+                     showGrazing: false, colourMode: "level",
+                     layerMode: "all", layerRange: [0, 0] };
+    // set by the controller to mirror pan/zoom into the other 2-D pane, so a
+    // comparison is always of the same region at the same magnification
+    this.onView = null;
+    this.view = { scale: 1, x: 0, y: 0 };
+    this.size = { width: 1, height: 1 };
+    this._buffer = { width: 0, height: 0 };
+    this._frame = null;
+    this._bindPointer();
+    new ResizeObserver(() => this.invalidate()).observe(this.canvas.parentElement);
+  }
+
+  /** Coalesce redraws into one animation frame: a drag emits far more pointer
+   *  events than the display can show, and each redraw walks every instance. */
+  /** Adopt another pane's pan and zoom without echoing it back. */
+  syncView(view) {
+    this.view = { ...view };
+    this._frame === null ? this.draw() : null;
+    this.invalidate();
+  }
+
+  _broadcast() {
+    if (this.onView) this.onView(this.view);
+  }
+
+  invalidate() {
+    if (this._frame !== null) return;
+    this._frame = requestAnimationFrame(() => {
+      this._frame = null;
+      this.draw();
+    });
+  }
+
+  _bindPointer() {
+    let dragging = null;
+    this.canvas.addEventListener("pointerdown", (event) => {
+      dragging = { x: event.clientX, y: event.clientY };
+      this.canvas.setPointerCapture(event.pointerId);
+    });
+    this.canvas.addEventListener("pointermove", (event) => {
+      if (!dragging) return;
+      this.view.x += event.clientX - dragging.x;
+      this.view.y += event.clientY - dragging.y;
+      dragging = { x: event.clientX, y: event.clientY };
+      this._broadcast();
+      this.invalidate();
+    });
+    const stop = (event) => {
+      dragging = null;
+      if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
+    };
+    this.canvas.addEventListener("pointerup", stop);
+    this.canvas.addEventListener("pointercancel", stop);
+    this.canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const rect = this.canvas.getBoundingClientRect();
+      const px = event.clientX - rect.left;
+      const py = event.clientY - rect.top;
+      const factor = Math.exp(-event.deltaY * 0.0016);
+      const next = Math.max(0.05, Math.min(40, this.view.scale * factor));
+      const ratio = next / this.view.scale;
+      this.view.x = px - (px - this.view.x) * ratio;
+      this.view.y = py - (py - this.view.y) * ratio;
+      this.view.scale = next;
+      this._broadcast();
+      this.invalidate();
+    }, { passive: false });
+  }
+
+  /** "picked", "related" (same contradiction group, or a shared filament),
+   *  or "" -- the same rule the depth view uses, so the two agree. */
+  _focusOf(crossing) {
+    const focus = this.options.highlight;
+    if (!focus) return "";
+    if (crossing.i === focus.i && crossing.j === focus.j
+        && crossing.x === focus.x && crossing.y === focus.y) return "picked";
+    if (focus.cycle !== null && focus.cycle !== undefined
+        && crossing.cycle === focus.cycle) return "related";
+    if (crossing.i === focus.i || crossing.j === focus.i
+        || crossing.i === focus.j || crossing.j === focus.j) return "related";
+    return "";
+  }
+
+  /** The crossing nearest a screen point, or null. */
+  pick(clientX, clientY, radiusPx = 14) {
+    if (!this.result) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    let best = null;
+    let bestDistance = radiusPx;
+    for (const crossing of this.result.crossings) {
+      const grazing = crossing.kind === "grazing";
+      if (grazing && !this.options.showGrazing) continue;
+      if (!grazing && !this.options.showCrossings) continue;
+      const sx = crossing.x * this.view.scale + this.view.x;
+      const sy = crossing.y * this.view.scale + this.view.y;
+      const distance = Math.hypot(sx - px, sy - py);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = crossing;
+      }
+    }
+    return best;
+  }
+
+  setScene(size, imageUrl) {
+    this.size = size;
+    this.image = null;
+    if (imageUrl) {
+      const image = new Image();
+      image.onload = () => { this.image = image; this.invalidate(); };
+      image.src = imageUrl;
+    }
+    this.fit();
+  }
+
+  setResult(result) {
+    this.result = result;
+    this.invalidate();
+  }
+
+  setOptions(patch) {
+    Object.assign(this.options, patch);
+    this.invalidate();
+  }
+
+  fit() {
+    const box = this.canvas.parentElement.getBoundingClientRect();
+    const scale = Math.min(box.width / this.size.width, box.height / this.size.height) * 0.94;
+    this.view = {
+      scale,
+      x: (box.width - this.size.width * scale) / 2,
+      y: (box.height - this.size.height * scale) / 2,
+    };
+    this._broadcast();
+    this.invalidate();
+  }
+
+  draw() {
+    const canvas = this.canvas;
+    const box = canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const width = Math.max(1, Math.round(box.width * dpr));
+    const height = Math.max(1, Math.round(box.height * dpr));
+    if (width !== this._buffer.width || height !== this._buffer.height) {
+      // resizing a canvas reallocates and clears it, so only do it on a real
+      // size change -- doing it every frame is what makes panning stutter
+      canvas.width = width;
+      canvas.height = height;
+      this._buffer = { width, height };
+    }
+    const ctx = this.ctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#0b0e13";
+    ctx.fillRect(0, 0, box.width, box.height);
+    ctx.save();
+    ctx.translate(this.view.x, this.view.y);
+    ctx.scale(this.view.scale, this.view.scale);
+
+    if (this.image && this.options.showImage) {
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(this.image, 0, 0, this.size.width, this.size.height);
+      ctx.globalAlpha = 1;
+    }
+    if (!this.result || !this.options.showInstances) { ctx.restore(); return; }
+
+    const extent = this.result._extent;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    // Out-of-focus instances are drawn first and faintly, so the highlighted
+    // layers sit on top of their own context rather than on an empty canvas.
+    const [low, high] = this.options.layerRange;
+    const focused = (record) => this.options.layerMode === "all"
+      || (record.level >= low && record.level <= high);
+    const focus = this.options.highlight;
+    const involved = focus ? new Set([focus.i, focus.j]) : null;
+    const stroke = (record, dim) => {
+      const colour = colourFor(record, this.options.colourMode, extent);
+      const starring = involved && involved.has(record.id);
+      ctx.strokeStyle = starring ? "rgba(255, 236, 140, 0.98)"
+        : css(colour, dim ? 0.16 : focus ? 0.4 : 0.95);
+      ctx.lineWidth = Math.max(0.6, record.radius * (dim ? 1.0 : 2))
+        * (starring ? 1.25 : 1);
+      ctx.beginPath();
+      const points = record.xy;
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let k = 1; k < points.length; k++) ctx.lineTo(points[k][0], points[k][1]);
+      ctx.stroke();
+    };
+    if (this.options.layerMode === "highlight") {
+      for (const record of this.result.instances) if (!focused(record)) stroke(record, true);
+    }
+    for (const record of this.result.instances) if (focused(record)) stroke(record, false);
+
+    const marker = 4 / Math.max(0.2, this.view.scale);
+    const layerOf = this.result._layerOf || new Map();
+    for (const crossing of this.result.crossings) {
+      const grazing = crossing.kind === "grazing";
+      if (grazing && !this.options.showGrazing) continue;
+      if (!grazing && !this.options.showCrossings) continue;
+      // a crossing belongs to the focus if either of its filaments does
+      if (this.options.layerMode !== "all") {
+        const a = layerOf.get(crossing.i);
+        const b = layerOf.get(crossing.j);
+        const inRange = (v) => v !== undefined && v >= low && v <= high;
+        if (!inRange(a) && !inRange(b)) continue;
+      }
+      const state = this._focusOf(crossing);
+      const scale = Math.max(0.2, this.view.scale);
+      ctx.lineWidth = (state ? 2.2 : 1.4) / scale;
+      // decided = white ring, abstained/grazing = amber, flipped = red halo,
+      // and whatever the pointer is on takes gold with its relations in violet
+      ctx.strokeStyle = state === "picked" ? "rgba(255,236,102,1)"
+        : state === "related" ? "rgba(184,140,255,0.95)"
+        : grazing ? "rgba(240,163,94,0.6)"
+        : crossing.abstain ? "rgba(240,163,94,0.9)"
+        : `rgba(255,255,255,${focus ? 0.35 : 0.9})`;
+      ctx.beginPath();
+      const size = marker * (state === "picked" ? 1.8 : state === "related" ? 1.3
+                             : grazing ? 0.55 : 1);
+      ctx.arc(crossing.x, crossing.y, size, 0, Math.PI * 2);
+      ctx.stroke();
+      if (crossing.flipped && !state) {
+        ctx.strokeStyle = `rgba(240,104,94,${focus ? 0.4 : 0.95})`;
+        ctx.beginPath();
+        ctx.arc(crossing.x, crossing.y, marker * 1.7, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    this._drawScaleBar(ctx, box);
+  }
+
+  /** A scale bar in whatever unit the result is being shown in.
+   *
+   *  Drawn outside the world transform, so it stays the same size on screen,
+   *  and sized to a round number of units rather than a round number of pixels
+   *  -- a bar labelled "200 nm" is useful, "173 nm" is not.
+   */
+  _drawScaleBar(ctx, box) {
+    const scale = this.options.scale;
+    const unit = scale?.unit || "px";
+    const perPx = unit === "px" || !scale?.nm_per_px
+      ? 1 : scale.nm_per_px / (unit === "um" ? 1000 : 1);
+    const target = Math.min(220, box.width * 0.28) / this.view.scale * perPx;
+    if (!Number.isFinite(target) || target <= 0) return;
+    const magnitude = Math.pow(10, Math.floor(Math.log10(target)));
+    const nice = [1, 2, 5, 10].find((m) => m * magnitude >= target * 0.55) ?? 10;
+    const span = nice * magnitude;                 // in display units
+    const pixels = (span / perPx) * this.view.scale;
+    if (!Number.isFinite(pixels) || pixels < 8) return;
+    const label = `${span >= 1 ? span : span.toPrecision(2)} `
+      + (unit === "um" ? "\u00b5m" : unit);
+    const x = 14;
+    const y = box.height - 18;
+    ctx.save();
+    ctx.font = "11px 'Cascadia Mono', Consolas, monospace";
+    ctx.textBaseline = "bottom";
+    const width = Math.max(pixels, ctx.measureText(label).width) + 16;
+    ctx.fillStyle = "rgba(14, 17, 22, 0.72)";
+    ctx.fillRect(x - 8, y - 22, width, 32);
+    ctx.strokeStyle = "rgba(240, 244, 250, 0.95)";
+    ctx.fillStyle = "rgba(240, 244, 250, 0.95)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + pixels, y);
+    ctx.moveTo(x, y - 4);
+    ctx.lineTo(x, y + 4);
+    ctx.moveTo(x + pixels, y - 4);
+    ctx.lineTo(x + pixels, y + 4);
+    ctx.stroke();
+    ctx.fillText(label, x, y - 5);
+    ctx.restore();
+  }
+}
