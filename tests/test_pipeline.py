@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,8 +14,13 @@ from plecta_app import depth as D
 from plecta_app.pipeline import Engine
 from plecta_app.settings import Settings, coerce
 
-REFERENCE_SCENE = Path(r"C:\Repos\datasets\real\manual annotation"
-                       r"\B58-B3-S2_100_Electron_TLD_Custom_1.66_um__manual")
+# The annotation these numbers were measured on. Not shipped -- set
+# PLECTA_APP_SCENE to point somewhere else, and every test that needs it skips
+# when it is not there, so a clone still passes.
+REFERENCE_SCENE = Path(os.environ.get(
+    "PLECTA_APP_SCENE",
+    r"C:\Repos\datasets\real\manual annotation"
+    r"\B58-B3-S2_100_Electron_TLD_Custom_1.66_um__manual"))
 
 
 def draw_rod(canvas: np.ndarray, start, end, radius, value) -> None:

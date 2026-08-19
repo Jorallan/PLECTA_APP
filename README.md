@@ -53,10 +53,23 @@ match the instances is refused rather than sampled at the wrong place. Without
 one the geometry still solves, every crossing abstains, and the report says so.
 
 Binary-mask grouping is PLECTA's own code, unmodified, from an install or a
-checkout (`PLECTA_SOURCE`, default `C:\Repos\stubmatch`; it needs `networkx`
-and `scikit-image`, already present in `.venv`).
+checkout. Set `PLECTA_SOURCE`, or clone PLECTA beside this repository — the app
+looks for a sibling `stubmatch/` or `PLECTA/` folder. It needs `networkx` and
+`scikit-image` (both in `requirements.txt`); every other input format works
+without them.
 
 ## Parameters
+
+Full reference — every parameter, every number in the report, and the constants
+that are deliberately not parameters with the reason why:
+
+```powershell
+python docs/generate_parameter_reference.py    # writes docs/PARAMETERS.md
+```
+
+`docs/` is gitignored, so both the generator and what it writes stay local;
+the tests that compare code against code still run everywhere, and the one
+that checks the document is fresh skips where `docs/` was never checked out.
 
 Ten, all independent, plus the two paths above:
 

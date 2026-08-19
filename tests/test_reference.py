@@ -1,0 +1,87 @@
+"""The generated reference must describe what the code actually does."""
+from __future__ import annotations
+
+import importlib.util
+import unittest
+from dataclasses import fields
+from pathlib import Path
+
+from plecta_app.pipeline import Engine
+from plecta_app.reference import FIXED_CONSTANTS, RENDER_FIELDS, REPORT_FIELDS
+from plecta_app.render_sem import RenderParams
+from plecta_app.settings import CATALOG, Settings
+
+ROOT = Path(__file__).resolve().parent.parent
+# Both live in the gitignored `docs/`, so neither exists in a fresh clone.
+DOC = ROOT / "docs" / "PARAMETERS.md"
+GENERATOR = ROOT / "docs" / "generate_parameter_reference.py"
+
+
+class TestReferenceCoverage(unittest.TestCase):
+    def test_every_parameter_is_described(self):
+        described = {entry["name"] for entry in CATALOG}
+        declared = {f.name for f in fields(Settings)}
+        self.assertEqual(described, declared,
+                         "settings and catalog have drifted apart")
+
+    def test_every_report_field_is_described(self):
+        described = {name for name, _section, _text in REPORT_FIELDS}
+        emitted = set(_sample_report())
+        missing = emitted - described - {"total_s"}
+        self.assertEqual(missing, set(),
+                         f"report fields with no description: {sorted(missing)}")
+        stale = described - emitted
+        self.assertEqual(stale, set(),
+                         f"described fields the report no longer emits: {sorted(stale)}")
+
+    def test_every_render_field_is_described(self):
+        described = set(RENDER_FIELDS)
+        declared = {f.name for f in fields(RenderParams)}
+        self.assertEqual(described, declared)
+
+    def test_fixed_constants_are_named_things(self):
+        self.assertGreater(len(FIXED_CONSTANTS), 0)
+        for name, value, why in FIXED_CONSTANTS:
+            self.assertTrue(name and value and why)
+
+    def test_the_document_on_disk_is_current(self):
+        """Build the document in memory and compare, without writing to disk.
+
+        Running the generator here would make the test pass by rewriting the
+        very file it is checking. Skipped where `docs/` was never checked out.
+        """
+        if not GENERATOR.is_file():
+            self.skipTest("docs/ is gitignored; the generator is not in this tree")
+        self.assertTrue(DOC.is_file(),
+                        "run docs/generate_parameter_reference.py")
+        spec = importlib.util.spec_from_file_location("_gen", GENERATOR)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(DOC.read_text(encoding="utf-8"), module.build(),
+                         "docs/PARAMETERS.md is stale: run "
+                         "docs/generate_parameter_reference.py")
+        for entry in CATALOG:
+            self.assertIn(f"`{entry['name']}`", DOC.read_text(encoding="utf-8"),
+                          f"{entry['name']} is missing from the document")
+
+
+def _sample_report() -> set:
+    """Field names a real run emits, from a two-rod scene in a temp folder."""
+    import json
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as folder:
+        payload = {"image_shape_rc": [200, 200], "default_width_px": 10.0,
+                   "filaments": [
+                       {"id": 1, "centerline_xy": [[20, 100], [180, 100]],
+                        "width_px": 12.0},
+                       {"id": 2, "centerline_xy": [[100, 20], [100, 180]],
+                        "width_px": 12.0}]}
+        path = Path(folder) / "scene_centerlines.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        report = Engine().run(Settings(scene_path=str(path)))["report"]
+    return set(report)
+
+
+if __name__ == "__main__":
+    unittest.main()

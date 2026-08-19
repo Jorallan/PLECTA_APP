@@ -43,7 +43,19 @@ import numpy as np
 
 from plecta_app import depth as D
 
-SOURCE = Path(os.environ.get("PLECTA_SOURCE", r"C:\Repos\stubmatch"))
+def _source() -> Path:
+    """The PLECTA checkout to compare against: PLECTA_SOURCE, or a sibling."""
+    given = os.environ.get("PLECTA_SOURCE")
+    if given:
+        return Path(given)
+    beside = Path(__file__).resolve().parent.parent.parent
+    for name in ("stubmatch", "PLECTA", "plecta"):
+        if (beside / name / "plecta" / "depth.py").is_file():
+            return beside / name
+    return beside / "stubmatch"
+
+
+SOURCE = _source()
 
 
 def load_reference():
