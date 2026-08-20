@@ -76,13 +76,19 @@ raw_cycle_groups = _plecta.raw_cycle_groups
 solve_metric_z = _plecta.solve_metric_z
 clearance_violations = _plecta.clearance_violations
 film_thickness = _plecta.film_thickness
+gradient_magnitude = _plecta.gradient_magnitude
+tube_mesh = _plecta.tube_mesh
+scene_tubes = _plecta.scene_tubes
+write_ply = _plecta.export_ply
+write_obj = _plecta.export_obj
 
 __all__ = [
     "DepthParams", "Crossing", "densify", "identify_crossings",
     "identify_contacts", "crossing_evidence", "apply_abstention",
     "resolve_global_order", "compact_order", "assign_layers", "stack_levels",
     "raw_cycle_groups", "solve_metric_z", "clearance_violations",
-    "film_thickness", "score_crossings", "source",
+    "film_thickness", "gradient_magnitude", "tube_mesh", "scene_tubes",
+    "write_ply", "write_obj", "score_crossings", "source",
 ]
 
 
@@ -109,10 +115,7 @@ def score_crossings(image: Optional[np.ndarray], dense: Dict[int, np.ndarray],
             c.raw_over = -1
             c.features["reason"] = 2.0      # no image evidence available
         return
-    from scipy.ndimage import gaussian_filter, sobel
-
     image = np.asarray(image, dtype=np.float32)
-    smooth = gaussian_filter(image, 1.0, mode="reflect")
-    grad = np.hypot(sobel(smooth, 0), sobel(smooth, 1)).astype(np.float32)
+    grad = gradient_magnitude(image)        # PLECTA's, so the edges match
     for c in crossings:
         crossing_evidence(image, grad, dense, c, params, radii)
