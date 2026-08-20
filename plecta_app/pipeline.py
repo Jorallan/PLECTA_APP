@@ -76,29 +76,33 @@ class Engine:
 
     def _densified(self, scene: scene_io.Scene, params: D.DepthParams
                    ) -> Dict[int, np.ndarray]:
-        key = f"{scene.path}|{params.densify_px}"
+        # only the evidence sampler needs these; PLECTA densifies its own
+        key = f"{scene.path}|dense"
         return self._dense.get(key, lambda: {
-            i: D.densify(points, params.densify_px)
+            i: D.densify(np.asarray(points))
             for i, points in scene.centrelines.items()})
 
     def _crossing_geometry(self, scene: scene_io.Scene, dense, params
                            ) -> List[Tuple[int, int, float, float]]:
-        key = f"{scene.path}|{params.densify_px}|{params.merge_px}"
+        del dense                       # PLECTA densifies inside its own call
+        key = f"{scene.path}|{params.merge_px}"
         return self._crossings.get(key, lambda: [
-            (c.i, c.j, c.x, c.y) for c in D.identify_crossings(dense, params)])
+            (c.i, c.j, c.x, c.y)
+            for c in D.identify_crossings(scene.centrelines, params)])
 
     def _contact_geometry(self, scene: scene_io.Scene, dense, geometry, radii,
                           params: D.DepthParams
                           ) -> List[Tuple[int, int, float, float, float]]:
         """Grazing pairs: projected stroke overlap with no centreline crossing."""
+        del dense                       # PLECTA densifies inside its own call
         radius_key = _radius_key(scene, radii)
-        key = (f"{scene.path}|{params.densify_px}|{params.merge_px}|"
-               f"{params.z_gap_px}|{radius_key}")
+        key = (f"{scene.path}|{params.merge_px}|{params.z_gap_px}|{radius_key}")
 
         def build():
             exclude = {(min(i, j), max(i, j)) for i, j, _x, _y in geometry}
             return [(c.i, c.j, c.x, c.y, c.features.get("min_separation", 0.0))
-                    for c in D.identify_contacts(dense, radii, params, exclude)]
+                    for c in D.identify_contacts(scene.centrelines, radii,
+                                                 params, exclude)]
 
         return self._contacts.get(key, build)
 
@@ -109,7 +113,7 @@ class Engine:
         Cached separately from the abstention band: the band is a decision
         threshold on these numbers, never a reason to re-measure the image.
         """
-        key = (f"{scene.path}|{params.densify_px}|{params.merge_px}|"
+        key = (f"{scene.path}|{params.merge_px}|"
                f"{use_image}|{scene.image_path}|{_radius_key(scene, radii)}")
 
         def build():
@@ -163,9 +167,12 @@ class Engine:
         # Grazing pairs never carry evidence, so they enter as abstained: they
         # buy clearance and no opinion. Keeping them in the same list is what
         # makes them constrain metric z through the ordinary abstained path.
-        contacts = [D.Crossing(i=i, j=j, x=x, y=y,
-                               features={"reason": 3.0, "min_separation": sep})
-                    for i, j, x, y, sep in contact_geometry]
+        contacts = []
+        for i, j, x, y, sep in contact_geometry:
+            contact = D.Crossing(i=i, j=j, x=x, y=y)
+            contact.abstain = True          # grazing pairs have no evidence
+            contact.features = {"reason": 3.0, "min_separation": sep}
+            contacts.append(contact)
         constrained = crossings + (contacts if settings.clear_grazing_overlaps
                                    else [])
 
@@ -293,6 +300,7 @@ class Engine:
                 "image_evidence": use_image,
                 "timings_s": timings,
                 "total_s": round(sum(timings.values()), 4),
+                "physics": D.source(),
                 "notes": list(scene.notes),
             },
         }

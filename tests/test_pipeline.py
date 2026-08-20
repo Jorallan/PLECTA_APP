@@ -205,6 +205,38 @@ class TestUndecidedOrder(unittest.TestCase):
                                f"crossing {crossing['i']}x{crossing['j']} inverted")
 
 
+class TestReferenceNumbers(unittest.TestCase):
+    """The measured result on the reference annotation, pinned.
+
+    With the physics delegated to PLECTA there is no second implementation to
+    compare against, so this is what catches a change in it: every headline
+    number from the run these documents quote.
+    """
+
+    def test_headline_numbers_are_unchanged(self):
+        if not REFERENCE_SCENE.is_dir():
+            self.skipTest("reference dataset not present")
+        report = Engine().run(Settings(scene_path=str(REFERENCE_SCENE),
+                                       clear_grazing_overlaps=True))["report"]
+        self.assertEqual(report["n_instances"], 307)
+        self.assertEqual(report["n_crossings"], 414)
+        self.assertEqual(report["n_decided"], 381)
+        self.assertEqual(report["n_abstained"], 33)
+        self.assertEqual(report["n_relations_flipped"], 75)
+        self.assertEqual(report["n_precedence_cycles_raw"], 7)
+        self.assertEqual(report["n_components"], 73)
+        self.assertEqual(report["n_grazing_overlaps"], 445)
+        self.assertEqual(report["n_layers"], 8)
+        self.assertEqual(report["n_stack_levels"], 10)
+        self.assertAlmostEqual(report["film_thickness_px"], 159.8, delta=0.2)
+        self.assertEqual(report["clearance_violations"], [])
+
+    def test_the_physics_comes_from_plecta(self):
+        from plecta_app import depth
+
+        self.assertIn("plecta", depth.source().lower().replace("\\", "/"))
+
+
 class TestRealSceneShape(unittest.TestCase):
     """The scene that motivated the app, when it is present on this machine."""
 

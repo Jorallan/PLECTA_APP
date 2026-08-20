@@ -1,5 +1,9 @@
 """Known-solution tests for the depth physics.
 
+The physics itself lives in PLECTA now (see `plecta_app/depth.py`); these run
+against it through the adapter, so they check that the app and PLECTA agree on
+what the app needs, not that a second implementation is correct.
+
     python -m unittest discover -s tests -v
 """
 from __future__ import annotations
@@ -76,13 +80,6 @@ class TestGlobalOrder(unittest.TestCase):
         self.assertEqual((flipped[0].i, flipped[0].j), (3, 1))
         self.assertEqual(flipped[0].over, 1)        # corrected
         self.assertEqual(flipped[0].raw_over, 3)    # raw kept for inspection
-
-    def test_exact_and_greedy_agree(self):
-        w = {}
-        for u, v, p in [(1, 2, 0.9), (2, 3, 0.8), (1, 3, 0.7), (3, 4, 0.95)]:
-            w[(u, v)] = abs(math.log(p / (1 - p)))
-        self.assertEqual(D._exact_order([1, 2, 3, 4], w)[::-1], [1, 2, 3, 4])
-        self.assertEqual(D._greedy_order([1, 2, 3, 4], w), [1, 2, 3, 4])
 
     def test_abstained_crossings_do_not_order(self):
         cs = [crossing(1, 2, 0.52)]
@@ -178,7 +175,7 @@ class TestMetricZ(unittest.TestCase):
         layers, _k = D.assign_layers([1, 2], cs)
         radii = {1: 3.0, 2: 4.0}
         z, status = D.solve_metric_z([1, 2], cs, radii, layers, self.params)
-        self.assertEqual(status, "compact_stack_closed_form")
+        self.assertEqual(status, "compact_stack")
         self.assertAlmostEqual(z[1] - z[2], 7.0, places=9)
 
     def test_gap_is_added_to_contact(self):

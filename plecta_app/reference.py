@@ -3,7 +3,7 @@
 The settings already describe themselves in `settings.CATALOG`; this is the
 other half — what each number in a result MEANS, and which of the fixed
 constants are deliberately not parameters. Kept next to the code rather than in
-the document, so `tools/generate_parameter_reference.py` cannot drift from what
+the document, so `docs/generate_parameter_reference.py` cannot drift from what
 the pipeline actually emits (`tests/test_reference.py` enforces both).
 """
 from __future__ import annotations
@@ -69,9 +69,9 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "Top surface of the highest filament to the bottom surface of the lowest, "
      "in pixels. Shown in the chosen unit when a pixel size is known."),
     ("metric_z_status", "depth",
-     "How the heights were obtained. `compact_stack_closed_form` is one "
-     "bottom-up sweep — the lowest point of the feasible set; `no_edges` means "
-     "nothing overlapped at all."),
+     "How the heights were obtained. `compact_stack` is one bottom-up sweep — "
+     "the lowest point of the feasible set; `no_edges` means nothing "
+     "overlapped at all."),
     ("undecided_order", "depth",
      "Which rule was asked for when stacking pairs the evidence could not "
      "decide: `compact` or `id_based`."),
@@ -92,6 +92,10 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
     ("timings_s", "provenance",
      "Seconds per stage. Stages are cached on exactly what changes them, so "
      "moving a threshold re-runs the decision, not the measurement."),
+    ("physics", "provenance",
+     "Which copy of the depth physics ran. The app does not implement it: "
+     "crossings, evidence, ordering, layers and heights all come from the "
+     "PLECTA package, so this is the path that was imported."),
     ("notes", "provenance",
      "Anything the loader had to decide or could not do: pages too small to "
      "thin, a guessed pixel size, a grayscale refused for the wrong size."),
@@ -112,8 +116,9 @@ FIXED_CONSTANTS: List[Tuple[str, str, str]] = [
     ("min_flank_px", "6",
      "Fewer clean flank samples than this and the crossing abstains for want "
      "of support rather than being measured badly."),
-    ("densify_px / proximity_px", "2 / 4 px",
-     "Internal discretisation of the exact segment-intersection test."),
+    ("centreline densify step", "2 px",
+     "Internal discretisation of the exact segment-intersection test, applied "
+     "inside PLECTA rather than exposed."),
     ("exact_max_nodes", "14",
      "Components up to this size get the exact maximum-weight ordering; larger "
      "ones get greedy insertion with adjacent-swap improvement."),
