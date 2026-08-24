@@ -20,7 +20,7 @@
  * Motion is damped: the camera tracks a target state each frame instead of
  * jumping to it, which is what "smooth" actually means here.
  */
-import { colourFor } from "./palette.js";
+import { colourFor, pairA, pairB } from "./palette.js";
 
 const VERTEX = `#version 300 es
 precision highp float;
@@ -29,8 +29,17 @@ in vec3 a_normal;
 in vec3 a_colour;
 in float a_zcentre;      // solved height of the instance
 in float a_layer;
+in float a_instance;     // which instance this vertex belongs to
 uniform mat4 u_viewProjection;
 uniform float u_zScale;
+// what the pointer is on, mirrored from the projection view: up to two
+// instance ids kept at full strength while the rest of the film steps back.
+// A negative tint means "keep the instance's own colour" -- which is what a
+// soloed instance needs, or its level and height would stop meaning anything.
+uniform vec2 u_focusIds;
+uniform vec3 u_focusA;
+uniform vec3 u_focusB;
+uniform float u_focusOn;
 out vec3 v_normal;
 out vec3 v_colour;
 out float v_depth;
@@ -43,6 +52,15 @@ void main() {
   gl_Position = clip;
   v_normal = a_normal;
   v_colour = a_colour;
+  if (u_focusOn > 0.5) {
+    if (abs(a_instance - u_focusIds.x) < 0.5) {
+      if (u_focusA.r >= 0.0) v_colour = u_focusA;
+    } else if (abs(a_instance - u_focusIds.y) < 0.5) {
+      if (u_focusB.r >= 0.0) v_colour = u_focusB;
+    } else {
+      v_colour = mix(a_colour, vec3(0.043, 0.055, 0.075), 0.82);
+    }
+  }
   v_depth = clip.w;
   v_layer = a_layer;
 }`;
@@ -270,7 +288,8 @@ export class DepthView {
     this.result = null;
     this.options = { colourMode: "level", zScale: 1, sides: 8, fog: true,
                      layerMode: "all", layerRange: [0, 0],
-                     showCrossings: true, showGrazing: false, highlight: null };
+                     showCrossings: true, showGrazing: false,
+                     highlight: null, instance: null };
     this.camera = new Camera();
     this.counts = { indices: 0 };
     this.bounds = { radius: 1000, centre: [0, 0, 0] };
@@ -298,6 +317,10 @@ export class DepthView {
       layerMode: gl.getUniformLocation(this.program, "u_layerMode"),
       realistic: gl.getUniformLocation(this.program, "u_realistic"),
       zRange: gl.getUniformLocation(this.program, "u_zRange"),
+      focusIds: gl.getUniformLocation(this.program, "u_focusIds"),
+      focusA: gl.getUniformLocation(this.program, "u_focusA"),
+      focusB: gl.getUniformLocation(this.program, "u_focusB"),
+      focusOn: gl.getUniformLocation(this.program, "u_focusOn"),
     };
     this.markProgram = gl.createProgram();
     gl.attachShader(this.markProgram, compile(gl, gl.VERTEX_SHADER, MARK_VERTEX));
@@ -315,11 +338,16 @@ export class DepthView {
     this.markBuffers = { at: gl.createBuffer(), tint: gl.createBuffer(),
                          size: gl.createBuffer() };
     this.marks = { count: 0, points: [] };
+    // centreline points flattened for filament picking, rebuilt with the
+    // result; independent of tube sides and colour, so a rebuild for either
+    // of those must not throw it away
+    this._points = null;
     this.vao = gl.createVertexArray();
     this.buffers = {
       position: gl.createBuffer(), normal: gl.createBuffer(),
       colour: gl.createBuffer(), zcentre: gl.createBuffer(),
-      layer: gl.createBuffer(), index: gl.createBuffer(),
+      layer: gl.createBuffer(), instance: gl.createBuffer(),
+      index: gl.createBuffer(),
     };
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);       // open tube ends should not vanish
@@ -460,6 +488,7 @@ export class DepthView {
 
   setResult(result) {
     this.result = result;
+    this._points = null;
     if (this.ready) {
       this._build();
       this._buildMarks();
@@ -470,8 +499,11 @@ export class DepthView {
   setOptions(patch) {
     const rebuild = ("colourMode" in patch && patch.colourMode !== this.options.colourMode)
       || ("sides" in patch && patch.sides !== this.options.sides);
+    // compare, do not just detect the key: filament hover re-sends
+    // `highlight: null` on every pointer move, and rebuilding the marker
+    // buffers sixty times a second for an unchanged null is pure waste
     const remark = ["highlight", "showCrossings", "showGrazing"]
-      .some((key) => key in patch);
+      .some((key) => key in patch && patch[key] !== this.options[key]);
     Object.assign(this.options, patch);
     if (this.result && this.ready) {
       if (rebuild) this._build();
@@ -553,6 +585,31 @@ export class DepthView {
     gl.bindVertexArray(null);
   }
 
+  /** Mirror the pointer's selection into the shader.
+   *
+   *  Uniforms rather than a rebuilt colour buffer: hovering must not walk
+   *  30 000 vertices per pointer move, and the same three uniforms serve both
+   *  a picked crossing (its two rods take the inspector's pair colours) and a
+   *  soloed instance (its own colour, everything else dimmed).
+   */
+  _setFocus() {
+    const gl = this.gl;
+    const focus = this.options.highlight;
+    const solo = this.options.instance;
+    const soloed = solo !== null && solo !== undefined;
+    gl.uniform1f(this.uniforms.focusOn, focus || soloed ? 1 : 0);
+    if (focus) {
+      gl.uniform2f(this.uniforms.focusIds, focus.i, focus.j);
+      const [a, b] = [pairA(), pairB()];
+      gl.uniform3f(this.uniforms.focusA, a[0] / 255, a[1] / 255, a[2] / 255);
+      gl.uniform3f(this.uniforms.focusB, b[0] / 255, b[1] / 255, b[2] / 255);
+      return;
+    }
+    gl.uniform2f(this.uniforms.focusIds, soloed ? solo : -1, -1);
+    gl.uniform3f(this.uniforms.focusA, -1, -1, -1);
+    gl.uniform3f(this.uniforms.focusB, -1, -1, -1);
+  }
+
   /** "picked", "related" (same contradiction group) or "" for a crossing. */
   _focusOf(crossing) {
     const focus = this.options.highlight;
@@ -593,6 +650,108 @@ export class DepthView {
     return best;
   }
 
+  /** Every centreline point, flat, in the coordinates the frame draws in.
+   *
+   *  Typed arrays rather than objects: this is walked in full on every pointer
+   *  move, and 30 000 objects per hover is how a view starts to feel slow.
+   */
+  _instancePoints() {
+    if (this._points) return this._points;
+    const records = this.result.instances;
+    let count = 0;
+    for (const record of records) count += record.xy.length;
+    const xyz = new Float32Array(count * 3);
+    const radius = new Float32Array(count);
+    const level = new Float32Array(count);
+    const owner = new Int32Array(count);
+    let k = 0;
+    for (let index = 0; index < records.length; index++) {
+      const record = records[index];
+      for (const point of record.xy) {
+        xyz[k * 3] = point[0];
+        xyz[k * 3 + 1] = -point[1];        // y is flipped, as the mesh is
+        xyz[k * 3 + 2] = record.z;         // scaled by zScale at pick time
+        radius[k] = record.radius;
+        level[k] = record.level;
+        owner[k] = index;
+        k++;
+      }
+    }
+    this._points = { count, xyz, radius, level, owner };
+    return this._points;
+  }
+
+  /** The filament nearest a screen point, or null.
+   *
+   *  Two things decide it. A centreline point has to fall inside its OWN
+   *  tube's radius measured on screen -- so a thin rod stays as hard to hit as
+   *  it looks and a thick one as easy -- and among the points that do, the one
+   *  NEAREST THE CAMERA wins. That second rule is what makes the answer agree
+   *  with the picture: in a film ten deep, the rod you are pointing at is the
+   *  one you can see, not the one buried under it.
+   */
+  pickInstance(clientX, clientY, slackPx = 3) {
+    if (!this.ready || !this.result || !this._viewProjection) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const m = this._viewProjection;
+    const zScale = this.options.zScale;
+    const table = this._instancePoints();
+    const [low, high] = this.options.layerRange;
+    const isolating = this.options.layerMode === "isolate";
+    const project = (x, y, z) => {
+      const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      if (w <= 0) return null;
+      return {
+        w,
+        x: ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * rect.width,
+        y: (1 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5 + 0.5)) * rect.height,
+      };
+    };
+    // A generous screen test first, so the exact per-tube radius -- which
+    // costs a second projection -- is only paid for the handful of points
+    // near the pointer. The coarse pass is written out rather than calling
+    // `project`: it runs on every centreline point of every hover, and an
+    // object per point is 30 000 allocations a frame.
+    const coarse = 28;
+    const near = [];
+    for (let k = 0; k < table.count; k++) {
+      if (isolating && (table.level[k] < low || table.level[k] > high)) continue;
+      const x = table.xyz[k * 3];
+      const y = table.xyz[k * 3 + 1];
+      const z = table.xyz[k * 3 + 2] * zScale;
+      const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      if (w <= 0) continue;
+      const sx = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * rect.width;
+      if (sx < px - coarse || sx > px + coarse) continue;
+      const sy = (1 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5 + 0.5)) * rect.height;
+      if (sy < py - coarse || sy > py + coarse) continue;
+      const distance = Math.hypot(sx - px, sy - py);
+      if (distance > coarse) continue;
+      near.push({ k, sx, sy, w, distance });
+    }
+    if (!near.length) return null;
+    const right = this.camera.frame().right;
+    let best = null;
+    for (const candidate of near) {
+      const k = candidate.k;
+      const r = table.radius[k];
+      // the tube's own radius, in screen pixels, at this point's depth. The
+      // offset is NOT scaled by zScale: the mesh exaggerates the centreline
+      // height and leaves the cross-section round, and so must this.
+      const edge = project(table.xyz[k * 3] + right[0] * r,
+                           table.xyz[k * 3 + 1] + right[1] * r,
+                           table.xyz[k * 3 + 2] * zScale + right[2] * r);
+      if (edge === null) continue;
+      const reach = Math.hypot(edge.x - candidate.sx, edge.y - candidate.sy)
+        + slackPx;
+      if (candidate.distance > reach) continue;
+      if (best === null || candidate.w < best.w) best = candidate;
+    }
+    return best === null ? null : this.result.instances[table.owner[best.k]];
+  }
+
   /** One interleaved sweep of every instance; rebuilt only when a display
    *  choice changes the geometry (tube sides) or the colours. */
   _build() {
@@ -610,6 +769,7 @@ export class DepthView {
     const colour = new Float32Array(nVerts * 3);
     const zcentre = new Float32Array(nVerts);
     const layer = new Float32Array(nVerts);
+    const instance = new Float32Array(nVerts);
     const index = new Uint32Array(nQuads * 6);
 
     const cos = new Float32Array(sides);
@@ -651,6 +811,7 @@ export class DepthView {
           colour[o + 2] = rgb[2];
           zcentre[v] = record.z;
           layer[v] = record.level;
+          instance[v] = record.id;
           v++;
         }
         if (k < points.length - 1) {
@@ -678,6 +839,7 @@ export class DepthView {
     upload(this.buffers.colour, colour, "a_colour", 3);
     upload(this.buffers.zcentre, zcentre, "a_zcentre", 1);
     upload(this.buffers.layer, layer, "a_layer", 1);
+    upload(this.buffers.instance, instance, "a_instance", 1);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.index);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
@@ -754,6 +916,7 @@ export class DepthView {
     const scale = this.options.zScale;
     gl.uniform2f(this.uniforms.zRange, (this.bounds.zMin ?? 0) * scale,
                  (this.bounds.zMax ?? 1) * scale);
+    this._setFocus();
     gl.bindVertexArray(this.vao);
     gl.drawElements(gl.TRIANGLES, this.counts.indices, gl.UNSIGNED_INT, 0);
     gl.bindVertexArray(null);

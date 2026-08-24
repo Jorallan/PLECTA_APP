@@ -4,10 +4,10 @@
     layers, metric z)
 
 Only the first five are expensive; they are memoised on a digest of exactly the
-inputs that change them, so moving the abstention band or the contact gap
+inputs that change them, so moving the abstention threshold or the contact gap
 re-runs milliseconds of work rather than the whole scene. The decision stage is
-always recomputed from cached probabilities, which keeps it impossible for the
-displayed order to be stale with respect to the displayed evidence.
+always recomputed from the cached evidence scores, which keeps it impossible for
+the displayed order to be stale with respect to the displayed evidence.
 """
 from __future__ import annotations
 
@@ -68,9 +68,14 @@ class Engine:
 
     # -- stages ------------------------------------------------------------
 
-    def load_scene(self, path: str, image_path: str = "") -> scene_io.Scene:
+    def load_scene(self, path: str, image_path: str = "",
+                   grouping_config: str = "") -> scene_io.Scene:
         resolved = scene_io.discover(path)
-        stamp = f"{resolved}|{resolved.stat().st_mtime_ns}|{image_path}"
+        # the grouping config belongs in the cache key: changing it changes the
+        # instances, so a cached scene from the previous config would be wrong
+        stamp = (f"{resolved}|{resolved.stat().st_mtime_ns}|{image_path}"
+                 f"|{grouping_config}")
+        scene_io.set_grouping_config(grouping_config)
         return self._scene.get(
             stamp, lambda: scene_io.load(resolved, image_path or None))
 
@@ -106,15 +111,27 @@ class Engine:
 
         return self._contacts.get(key, build)
 
-    def _probabilities(self, scene: scene_io.Scene, dense, geometry, radii,
-                       params: D.DepthParams, use_image: bool):
-        """P(i over j) per crossing plus its features; the expensive stage.
+    def _evidence_scores(self, scene: scene_io.Scene, dense, geometry, radii,
+                         params: D.DepthParams, use_image: bool):
+        """Evidence score per crossing, its p relabelling and its features.
 
-        Cached separately from the abstention band: the band is a decision
-        threshold on these numbers, never a reason to re-measure the image.
+        The expensive stage. Cached separately from the abstention threshold:
+        the threshold is a decision on these numbers, never a reason to
+        re-measure the image.
+
+        The key names every input that can move a score. `scoring`, `core_mode`
+        and `core_px` are in it even though nothing in `Settings` sets them
+        today — the moment one of them becomes settable, a key without them
+        would serve a stale measurement. The per-rod radii are in it only under
+        `core_mode == "radius_scaled"`: the shipped flat core reads no radius
+        at all, so keying on radii there would evict and re-measure the whole
+        image for an identical result.
         """
+        radius_term = ("" if params.core_mode == "flat"
+                       else _radius_key(scene, radii))
         key = (f"{scene.path}|{params.merge_px}|"
-               f"{use_image}|{scene.image_path}|{_radius_key(scene, radii)}")
+               f"{use_image}|{scene.image_path}|{params.scoring}|"
+               f"{params.core_mode}|{params.core_px}|{radius_term}")
 
         def build():
             crossings = [D.Crossing(i=i, j=j, x=x, y=y) for i, j, x, y in geometry]
@@ -122,7 +139,10 @@ class Engine:
             if use_image and scene.image_path is not None:
                 image = scene_io.read_gray(scene.image_path)
             D.score_crossings(image, dense, crossings, params, radii)
-            return ([c.p_over for c in crossings],
+            # The score first: it is the quantity that decides and weights.
+            # `p_over` rides along for the export schema only.
+            return ([c.score for c in crossings],
+                    [c.p_over for c in crossings],
                     [dict(c.features) for c in crossings])
 
         return self._evidence.get(key, build)
@@ -141,18 +161,19 @@ class Engine:
             timings[name] = round(time.perf_counter() - start, 4)
             return value
 
-        scene = timed("scene", lambda: self.load_scene(settings.scene_path,
-                                                       settings.image_path))
+        scene = timed("scene", lambda: self.load_scene(
+            settings.scene_path, settings.image_path,
+            settings.grouping_config_path))
         ids = sorted(scene.centrelines)
         dense = timed("densify", lambda: self._densified(scene, params))
         radii = resolve_radii(scene, settings)
         geometry = timed("crossings",
                          lambda: self._crossing_geometry(scene, dense, params))
         use_image = bool(settings.use_image_evidence) and scene.image_path is not None
-        probabilities, features = timed(
+        scores, probabilities, features = timed(
             "evidence",
-            lambda: self._probabilities(scene, dense, geometry, radii, params,
-                                        use_image))
+            lambda: self._evidence_scores(scene, dense, geometry, radii, params,
+                                          use_image))
 
         contact_geometry = timed(
             "contacts",
@@ -160,10 +181,15 @@ class Engine:
 
         crossings = [D.Crossing(i=i, j=j, x=x, y=y)
                      for i, j, x, y in geometry]
-        for c, p, feature in zip(crossings, probabilities, features):
+        for c, score, p, feature in zip(crossings, scores, probabilities,
+                                        features):
+            c.score = score
             c.p_over = p
             c.features = dict(feature)
-        D.apply_abstention(crossings, params.abstain_band)
+        # params=, never the positional band=: the second positional slot is
+        # the legacy probability band, which drives only the two legacy scoring
+        # rules. `params=` asks PLECTA what THIS rule abstains at.
+        D.apply_abstention(crossings, params=params)
         # Grazing pairs never carry evidence, so they enter as abstained: they
         # buy clearance and no opinion. Keeping them in the same list is what
         # makes them constrain metric z through the ordinary abstained path.
@@ -217,11 +243,7 @@ class Engine:
         violations = D.clearance_violations(crossings + contacts, z, radii, params)
 
         n_abstained = sum(1 for c in crossings if c.abstain)
-        thickness = 0.0
-        if z:
-            tops = [z[i] + radii.get(i, params.default_radius_px) for i in ids]
-            bottoms = [z[i] - radii.get(i, params.default_radius_px) for i in ids]
-            thickness = float(max(tops) - min(bottoms))
+        thickness = D.film_thickness(ids, z, radii, params)
 
         # A scale the user did not set falls back to whatever the scene knows;
         # it is carried in the result so exports and the UI agree on it, and
@@ -245,8 +267,7 @@ class Engine:
                 "cross_section": "circular, radius r_i",
                 "metric_z_prior": "compact stack: above-relations pulled to "
                                   "touching, subject to non-interpenetration",
-                "evidence": ("occlusion continuity (intensity + edge sharpness)"
-                             if use_image else "none: every crossing abstains"),
+                "evidence": _evidence_description(params, use_image),
             },
             "instances": [
                 {"id": int(i),
@@ -254,6 +275,11 @@ class Engine:
                  "layer": int(layers.get(i, 0)),
                  "level": int(levels.get(i, 0)),
                  "radius": round(float(radii.get(i, params.default_radius_px)), 4),
+                 # the annotated/measured stroke width, kept beside the radius
+                 # the run actually used: with a fixed radius the two disagree,
+                 # and an inspector that shows only one cannot say which
+                 "width": (round(float(scene.widths[i]), 3)
+                           if i in scene.widths else None),
                  "length": round(float(_polyline_length(scene.centrelines[i])), 2),
                  "n_points": int(len(scene.centrelines[i])),
                  "xy": np.round(scene.centrelines[i], 2).tolist()}
@@ -262,6 +288,10 @@ class Engine:
             "crossings": [
                 {"i": int(c.i), "j": int(c.j),
                  "x": round(float(c.x), 2), "y": round(float(c.y), 2),
+                 # the score decides and weights; p_over is the monotone
+                 # relabelling the export schema still carries
+                 "score": (None if not np.isfinite(c.score)
+                           else round(float(c.score), 4)),
                  "p_over": (None if not np.isfinite(c.p_over)
                             else round(float(c.p_over), 4)),
                  "abstain": bool(c.abstain),
@@ -274,7 +304,7 @@ class Engine:
             ] + [
                 {"i": int(c.i), "j": int(c.j),
                  "x": round(float(c.x), 2), "y": round(float(c.y), 2),
-                 "p_over": None, "abstain": True,
+                 "score": None, "p_over": None, "abstain": True,
                  "over": (None if c.over < 0 else int(c.over)),
                  "flipped": False, "cycle": None, "kind": "grazing"}
                 for c in contacts
@@ -298,6 +328,13 @@ class Engine:
                 "metric_z_status": z_status,
                 "clearance_violations": violations,
                 "image_evidence": use_image,
+                # Which rule and which sampling geometry produced these
+                # numbers, so a stored run says so itself rather than
+                # depending on the defaults of the day.
+                "scoring": params.scoring,
+                "abstain_threshold": round(D.decision_threshold(params), 6),
+                "core_mode": params.core_mode,
+                "core_px": float(params.core_px),
                 "timings_s": timings,
                 "total_s": round(sum(timings.values()), 4),
                 "physics": D.source(),
@@ -306,14 +343,26 @@ class Engine:
         }
 
 
+def _evidence_description(params: D.DepthParams, use_image: bool) -> str:
+    """What the evidence path actually was, mirroring PLECTA's own branch.
+
+    Read off `params.scoring` rather than hardcoded, because this string is
+    written into every exported result document: a rule change has to reach
+    the artefact, not just the code.
+    """
+    if not use_image:
+        return "none: every crossing abstains"
+    if params.scoring == "noise_floored":
+        return ("occlusion continuity (intensity, noise-floored; "
+                "one channel, no radius)")
+    return "occlusion continuity (intensity + edge sharpness)"
+
+
 def _thickness(ids, crossings, radii, layers, params, position) -> float:
     """Film thickness a given ordering would produce, top surface to bottom."""
     z, _status = D.solve_metric_z(ids, crossings, radii, layers, params,
                                   order_position=position)
-    if not z:
-        return 0.0
-    return (max(z[i] + radii.get(i, params.default_radius_px) for i in ids)
-            - min(z[i] - radii.get(i, params.default_radius_px) for i in ids))
+    return D.film_thickness(ids, z, radii, params)
 
 
 def resolve_radii(scene: scene_io.Scene, settings: Settings) -> Dict[int, float]:

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict
 from urllib.parse import parse_qs, urlparse
 
+from . import presets
 from . import render_sem
 from . import scene as scene_io
 from . import tubes
@@ -72,7 +73,48 @@ _PICKERS = {
     "image": ("Choose the registered grayscale",
               [("Images", "*.tif *.tiff *.png *.jpg *.jpeg *.bmp"),
                ("All files", "*.*")]),
+    "config": ("Choose a tuned grouping configuration",
+               [("PLECTA tuned config", "*.yaml *.yml"),
+                ("All files", "*.*")]),
+    "mask": ("Choose the binary mask",
+             [("Mask image", "*.png *.tif *.tiff *.bmp"),
+              ("All files", "*.*")]),
+    "gt": ("Choose the ground-truth instances",
+           [("Overlap-aware multilabel", "*.npz"),
+            ("Label image", "*.tif *.tiff *.png"),
+            ("All files", "*.*")]),
 }
+
+
+def _presets(payload: Dict[str, Any]) -> dict:
+    """The parameter sets on offer, and where they were looked for.
+
+    The folders are derived from the scene rather than remembered by the
+    server: a set belongs to a dataset, so what is on offer follows whatever
+    is loaded. `extra` carries folders the user browsed to in this session,
+    which the page owns because the server keeps no session.
+    """
+    folders = presets.search_folders(payload.get("scene") or "",
+                                     payload.get("image") or "")
+    for extra in payload.get("extra") or []:
+        folder = presets.folder_of(extra)
+        if folder is not None and folder not in folders:
+            folders.append(folder)
+    return {"folders": [str(f) for f in folders],
+            "presets": presets.listing(folders)}
+
+
+def _save_preset(payload: Dict[str, Any]) -> dict:
+    """Write a named set. The folder is the one the user named, or the scene's."""
+    folder = payload.get("dir") or presets.folder_of(payload.get("scene") or "")
+    if not folder:
+        raise ValueError("no folder to save the parameter set in")
+    return {"preset": presets.save(
+        folder,
+        name=str(payload.get("name") or ""),
+        settings=coerce(payload.get("settings")).to_dict(),
+        config_path=payload.get("config_path") or None,
+        tuning=payload.get("tuning") or None)}
 
 
 def _pick(kind: str, start: str = "") -> dict:
@@ -94,9 +136,11 @@ def _pick(kind: str, start: str = "") -> dict:
     root.withdraw()
     root.attributes("-topmost", True)
     try:
-        if kind == "folder":
-            chosen = filedialog.askdirectory(parent=root, initialdir=initial or None,
-                                             title="Choose a scene folder")
+        if kind in ("folder", "preset_dir"):
+            chosen = filedialog.askdirectory(
+                parent=root, initialdir=initial or None,
+                title=("Choose a folder to look for parameter sets in"
+                       if kind == "preset_dir" else "Choose a scene folder"))
         else:
             title, filetypes = _PICKERS.get(kind, _PICKERS["scene"])
             chosen = filedialog.askopenfilename(parent=root, initialdir=initial or None,
@@ -119,7 +163,8 @@ def _render_png(payload: Dict[str, Any]) -> tuple:
     params = render_sem.RenderParams(**_render_fields(payload))
     with _lock:
         result = _engine.run(settings)
-        scene = _engine.load_scene(settings.scene_path, settings.image_path)
+        scene = _engine.load_scene(settings.scene_path, settings.image_path,
+                                   settings.grouping_config_path)
     reference = (scene_io.read_gray(scene.image_path)
                  if scene.image_path is not None else None)
     image = render_sem.render(result, params, reference=reference)
@@ -140,7 +185,8 @@ def _tune(payload: Dict[str, Any]) -> dict:
     settings = coerce(payload.get("settings"))
     with _lock:
         result = _engine.run(settings)
-        scene = _engine.load_scene(settings.scene_path, settings.image_path)
+        scene = _engine.load_scene(settings.scene_path, settings.image_path,
+                                   settings.grouping_config_path)
     if scene.image_path is None:
         raise ValueError("tuning needs a registered grayscale to fit against")
     reference = scene_io.read_gray(scene.image_path)
@@ -242,15 +288,26 @@ class Handler(BaseHTTPRequestHandler):
                             "defaults": Settings().to_dict()})
             elif parsed.path == "/api/scene":
                 scene = _engine.load_scene((query.get("path") or [""])[0],
-                                           (query.get("image") or [""])[0])
+                                           (query.get("image") or [""])[0],
+                                           (query.get("config") or [""])[0])
                 self._json(scene.summary())
             elif parsed.path == "/api/image":
                 scene = _engine.load_scene((query.get("path") or [""])[0],
-                                           (query.get("image") or [""])[0])
+                                           (query.get("image") or [""])[0],
+                                           (query.get("config") or [""])[0])
                 if scene.image_path is None:
                     self._json({"error": "this scene has no grayscale image"}, 404)
                     return
                 self._send(200, _background_png(scene.image_path), "image/png")
+            elif parsed.path == "/api/presets":
+                self._json(_presets({
+                    "scene": (query.get("scene") or [""])[0],
+                    "image": (query.get("image") or [""])[0],
+                    "extra": query.get("extra") or []}))
+            elif parsed.path == "/api/tune-grouping-status":
+                from . import grouping_tune
+
+                self._json(grouping_tune.status())
             else:
                 self._static(parsed.path)
         except Exception as exc:                # surfaced, never swallowed
@@ -278,6 +335,27 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(png)
             elif parsed.path == "/api/tune":
                 self._json(_tune(payload))
+            elif parsed.path == "/api/tune-grouping":
+                # NOT /api/tune: that fits the RENDER to a grayscale image.
+                # This adapts PLECTA's grouping parameters to a domain, runs
+                # for minutes, and is therefore a job the page polls.
+                from . import grouping_tune
+
+                self._json(grouping_tune.start(
+                    scenes=list(payload.get("scenes") or []),
+                    out_path=str(payload.get("out") or ""),
+                    # empty means "discover by convention" -- forcing names
+                    # here would make every folder need renaming first
+                    mask_name=str(payload.get("mask_name") or ""),
+                    gt_name=str(payload.get("gt_name") or ""),
+                    budget=int(payload.get("budget") or 300),
+                    seed=int(payload.get("seed") or 0),
+                    domain=str(payload.get("domain") or "")))
+            elif parsed.path == "/api/presets/save":
+                self._json(_save_preset(payload))
+            elif parsed.path == "/api/presets/delete":
+                presets.delete(str(payload.get("path") or ""))
+                self._json({"ok": True})
             elif parsed.path == "/api/pick":
                 # one dialog at a time: two native modals fighting for focus is
                 # a hang waiting to happen

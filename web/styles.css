@@ -288,6 +288,46 @@ dialog .browse-foot { padding: 10px 14px; border-top: 1px solid var(--line); dis
 
 .scene-note { font-size: 11px; color: var(--warn); line-height: 1.4; }
 
+/* What the pointer will pick, beside the toggles that decide it. */
+.pick-mode {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--accent);
+  border-left: 1px solid var(--line);
+  padding-left: 8px;
+  white-space: nowrap;
+}
+
+/* Saved parameter sets. */
+.preset-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+
+.preset {
+  padding: 6px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.preset-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.preset-head b { font-size: 12px; }
+.preset-head span { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.preset .help { margin: 2px 0 5px; }
+.preset .help .bad { color: var(--bad); font-weight: 600; }
+.preset .row { gap: 6px; }
+.preset .row button { padding: 3px 8px; font-size: 11px; }
+
+#preset-where {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
 /* The crossing inspector: what the evidence said, and what overruled it. */
 .inspector {
   position: fixed;
@@ -316,6 +356,7 @@ dialog .browse-foot { padding: 10px 14px; border-top: 1px solid var(--line); dis
 .inspector .row { display: flex; gap: 8px; justify-content: space-between; }
 .inspector .row span:first-child { color: var(--muted); }
 .inspector .row b { font-family: var(--mono); font-weight: 600; }
+.inspector .rod { font-family: var(--mono); font-weight: 700; }
 .inspector .verdict { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
 .inspector .flip { color: var(--bad); }
 .inspector .abstain { color: var(--warn); }

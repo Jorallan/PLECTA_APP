@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -76,6 +77,36 @@ class TestSyntheticScene(unittest.TestCase):
         self.assertGreater(heights[2], heights[1])
         self.assertAlmostEqual(heights[2] - heights[1], 12.0, places=6)
 
+    def test_an_instance_reports_its_measured_width_beside_its_radius(self):
+        """The filament inspector shows both, and they are different numbers.
+
+        `radius` is what the run USED; `width` is what the annotation MEASURED.
+        Under a fixed radius the two disagree, and an inspector quoting only
+        one of them would be reporting a choice as though it were a
+        measurement.
+        """
+        write_scene(self.folder,
+                    [(1, [[20, 100], [180, 100]], 12.0),
+                     (2, [[100, 20], [100, 180]], 7.0)])
+        settings = Settings(scene_path=str(self.folder), radius_source="fixed",
+                            fixed_radius_px=3.0)
+        widths = {r["id"]: r["width"] for r in Engine().run(settings)["instances"]}
+        radii = {r["id"]: r["radius"] for r in Engine().run(settings)["instances"]}
+        self.assertEqual(widths, {1: 12.0, 2: 7.0})
+        self.assertEqual(radii, {1: 3.0, 2: 3.0})
+
+    def test_an_instance_with_no_annotated_width_says_so(self):
+        """`None` rather than the fallback: the inspector has to be able to
+        say "not annotated" instead of quoting the default back as data."""
+        # no per-filament width AND no default: nothing was ever measured
+        payload = {"image_shape_rc": [200, 200],
+                   "filaments": [{"id": 1, "centerline_xy": [[20, 100], [180, 100]]},
+                                 {"id": 2, "centerline_xy": [[100, 20], [100, 180]]}]}
+        (self.folder / "scene_centerlines.json").write_text(
+            json.dumps(payload), encoding="utf-8")
+        result = Engine().run(Settings(scene_path=str(self.folder)))
+        self.assertEqual([r["width"] for r in result["instances"]], [None, None])
+
     def test_identical_rods_abstain_but_still_clear(self):
         canvas = np.full((200, 200), 0.08, dtype=np.float32)
         draw_rod(canvas, (20, 100), (180, 100), 6.0, 0.9)
@@ -143,7 +174,15 @@ class TestSyntheticScene(unittest.TestCase):
         self.assertEqual(first["crossings"], second["crossings"])
         self.assertGreater(engine._evidence.hits, 0)
 
-    def test_moving_the_abstention_band_reuses_the_measured_evidence(self):
+    def test_a_clean_crossing_saturates_the_score_at_its_bound(self):
+        """|s| = |2 * F_inf| <= 2 by construction, and this pair reaches it.
+
+        Worth pinning because it is what makes an abstention threshold above
+        2 meaningless: the numerator |m_c - m_j| - |m_c - m_i| cannot exceed
+        |m_i - m_j|, and the denominator is at least that. Two noiseless rods
+        of different greys hit the bound exactly, so no threshold inside the
+        range can ever abstain them.
+        """
         canvas = np.full((200, 200), 0.08, dtype=np.float32)
         draw_rod(canvas, (20, 100), (180, 100), 6.0, 0.5)
         draw_rod(canvas, (100, 20), (100, 180), 6.0, 0.95)
@@ -151,19 +190,84 @@ class TestSyntheticScene(unittest.TestCase):
                     [(1, [[20, 100], [180, 100]], 12.0),
                      (2, [[100, 20], [100, 180]], 12.0)],
                     image=canvas)
+        crossing = Engine().run(
+            Settings(scene_path=str(self.folder)))["crossings"][0]
+        self.assertAlmostEqual(crossing["score"], -2.0, places=6)
+        self.assertFalse(crossing["abstain"])
+        self.assertEqual(crossing["over"], 2)
+
+    def test_moving_the_abstention_threshold_reuses_the_measured_evidence(self):
+        """The threshold is a decision, never a reason to re-measure.
+
+        Both ends have to be inside the attainable range for the flip to mean
+        anything, which the old `abstain_band` version of this test was not:
+        band 0.45 converts to a score threshold of 2.944, above the |s| <= 2
+        ceiling, so it abstained by being unreachable rather than by being
+        strict. These two rods differ by less than twice the flank noise, so
+        the noise floor keeps them off the bound and a threshold of 1.5 is a
+        real widening.
+        """
+        canvas = np.full((200, 200), 0.08, dtype=np.float32)
+        draw_rod(canvas, (20, 100), (180, 100), 6.0, 0.50)
+        draw_rod(canvas, (100, 20), (100, 180), 6.0, 0.52)
+        canvas = canvas + np.random.default_rng(3).normal(
+            0.0, 0.02, canvas.shape).astype(np.float32)
+        write_scene(self.folder,
+                    [(1, [[20, 100], [180, 100]], 12.0),
+                     (2, [[100, 20], [100, 180]], 12.0)],
+                    image=canvas)
         engine = Engine()
-        engine.run(Settings(scene_path=str(self.folder), abstain_band=0.05))
+        tight = engine.run(Settings(scene_path=str(self.folder),
+                                    abstain_score=0.10))
         misses = engine._evidence.misses
-        wide = engine.run(Settings(scene_path=str(self.folder), abstain_band=0.45))
+        self.assertFalse(tight["crossings"][0]["abstain"])
+        margin = abs(tight["crossings"][0]["score"])
+        self.assertLess(0.40, margin)       # decided at the shipped threshold
+        self.assertLess(margin, 1.5)        # and not against the |s| <= 2 bound
+
+        wide = engine.run(Settings(scene_path=str(self.folder),
+                                   abstain_score=1.5))
         self.assertEqual(engine._evidence.misses, misses)    # no re-measurement
         self.assertTrue(wide["crossings"][0]["abstain"])
+        # the measurement did not move, only the call made from it
+        self.assertEqual(wide["crossings"][0]["score"],
+                         tight["crossings"][0]["score"])
+
+    def test_the_report_says_which_rule_and_geometry_produced_it(self):
+        write_scene(self.folder,
+                    [(1, [[20, 100], [180, 100]], 12.0),
+                     (2, [[100, 20], [100, 180]], 12.0)])
+        report = Engine().run(Settings(scene_path=str(self.folder)))["report"]
+        self.assertEqual(report["scoring"], "noise_floored")
+        self.assertAlmostEqual(report["abstain_threshold"], 0.40, places=9)
+
+    def test_the_exported_evidence_string_follows_the_rule_that_ran(self):
+        canvas = np.full((200, 200), 0.08, dtype=np.float32)
+        draw_rod(canvas, (20, 100), (180, 100), 6.0, 0.55)
+        draw_rod(canvas, (100, 20), (100, 180), 6.0, 0.95)
+        write_scene(self.folder,
+                    [(1, [[20, 100], [180, 100]], 12.0),
+                     (2, [[100, 20], [100, 180]], 12.0)],
+                    image=canvas)
+        engine = Engine()
+        scored = engine.run(Settings(scene_path=str(self.folder)))
+        # PLECTA's own wording for the shipped rule: no sharpness channel
+        self.assertEqual(scored["assumptions"]["evidence"],
+                         "occlusion continuity (intensity, noise-floored; "
+                         "one channel, no radius)")
+        blind = engine.run(Settings(scene_path=str(self.folder),
+                                    use_image_evidence=False))
+        self.assertEqual(blind["assumptions"]["evidence"],
+                         "none: every crossing abstains")
 
 
 class TestSettingsCoercion(unittest.TestCase):
     def test_unknown_keys_ignored_and_numbers_clamped(self):
-        settings = coerce({"abstain_band": 99, "contact_gap_px": -5,
+        # 2.0 is the whole attainable range of |s| = |2 * F_inf|, so the
+        # clamp ceiling is a threshold a crossing can actually reach
+        settings = coerce({"abstain_score": 99, "contact_gap_px": -5,
                            "radius_source": "nonsense", "bogus": 1})
-        self.assertEqual(settings.abstain_band, 0.45)
+        self.assertEqual(settings.abstain_score, 2.0)
         self.assertEqual(settings.contact_gap_px, 0.0)
         self.assertEqual(settings.radius_source, "annotation_width")
 
@@ -214,27 +318,155 @@ class TestReferenceNumbers(unittest.TestCase):
     """
 
     def test_headline_numbers_are_unchanged(self):
+        """Re-measured 2026-08-23. Two things moved, both deliberate.
+
+        1. PLECTA replaced the evidence rule. The two-channel score
+           `s = 2.446*tanh(F_I) + 1.576*tanh(F_S)` became ONE intensity
+           channel, `s = 2 * F_inf`, with
+
+               F_inf = (|m_c - m_j| - |m_c - m_i|)
+                       / max(|m_i - m_j|, 2 * sigma_hat)
+
+           and `sigma_hat = 1.4826 * MAD` of the within-rod flank residuals,
+           sampled over a FLAT 7.5 px core that reads no radius at all. The
+           old rule's 0.02 denominator floor saturated the feature at +/-1
+           for any rod separation above 0.02 grey levels — far below image
+           noise — where |2*F| >= 1.98 meant it could not abstain at all.
+           The sharpness channel went with it: it decided 0.2% of real
+           crossings and changed zero directions across 2649.
+
+           PLECTA's measured headline, on 20 held-out optically-rendered
+           scenes (1355 crossings, seeds disjoint from all tuning): the SAME
+           accuracy at the same coverage (+0.0025, 95% CI [-0.0042, +0.0079])
+           with confidence-ranking AUC 0.7772 -> 0.8698. Same accuracy,
+           better-ordered confidence, simpler evidence path — NOT more
+           accurate.
+
+        2. This app was applying the wrong threshold, and had been since the
+           rule changed. `apply_abstention(crossings, params.abstain_band)`
+           put 0.15 into the POSITIONAL `band=` slot, which drives only the
+           two legacy rules; it converted to |s| >= 0.6190 while PLECTA ships
+           |s| >= `abstain_score` = 0.40. Since |s| = |2*F_inf| <= 2 by
+           construction, 0.6190 is 31% of the entire attainable range rather
+           than the calibrated 20%. The call is now
+           `apply_abstention(crossings, params=params)`.
+
+               n_decided 258 (app as it stood) -> 307 (correct)
+
+        Against the previous pinning (378 / 36 / 76 / 7 raw cycles / 74
+        components / K 7 / 159.8 px): fewer decided relations means fewer
+        precedence constraints, so K falls 7 -> 6, components rise 74 -> 88,
+        flips fall 76 -> 57 and the film comes out thinner, 142.771 px.
+        `n_instances`, `n_crossings`, `n_grazing_overlaps`, `n_stack_levels`
+        and the empty clearance violations are unchanged, so the geometry and
+        the crossing set are the same scene as before.
+        """
         if not REFERENCE_SCENE.is_dir():
             self.skipTest("reference dataset not present")
         report = Engine().run(Settings(scene_path=str(REFERENCE_SCENE),
                                        clear_grazing_overlaps=True))["report"]
         self.assertEqual(report["n_instances"], 307)
         self.assertEqual(report["n_crossings"], 414)
-        self.assertEqual(report["n_decided"], 381)
-        self.assertEqual(report["n_abstained"], 33)
-        self.assertEqual(report["n_relations_flipped"], 75)
-        self.assertEqual(report["n_precedence_cycles_raw"], 7)
-        self.assertEqual(report["n_components"], 73)
+        self.assertEqual(report["n_decided"], 307)
+        self.assertEqual(report["n_abstained"], 107)
+        # every crossing is either decided or abstained: no third outcome
+        self.assertEqual(report["n_decided"] + report["n_abstained"],
+                         report["n_crossings"])
+        self.assertEqual(report["n_relations_flipped"], 57)
+        self.assertEqual(report["n_precedence_cycles_raw"], 5)
+        self.assertEqual(report["n_components"], 88)
         self.assertEqual(report["n_grazing_overlaps"], 445)
-        self.assertEqual(report["n_layers"], 8)
+        self.assertEqual(report["n_layers"], 6)
         self.assertEqual(report["n_stack_levels"], 10)
-        self.assertAlmostEqual(report["film_thickness_px"], 159.8, delta=0.2)
+        self.assertAlmostEqual(report["film_thickness_px"], 142.771, delta=0.2)
         self.assertEqual(report["clearance_violations"], [])
+        # and the run stamps the rule it was decided under, so a re-pin can
+        # never be mistaken for a threshold drifting underneath it
+        self.assertEqual(report["scoring"], "noise_floored")
+        self.assertAlmostEqual(report["abstain_threshold"], 0.40, places=9)
 
     def test_the_physics_comes_from_plecta(self):
         from plecta_app import depth
 
         self.assertIn("plecta", depth.source().lower().replace("\\", "/"))
+
+    def test_with_no_grayscale_k_is_one_and_the_film_is_not_flat(self):
+        """The README's claim about K, pinned so it cannot go stale unnoticed.
+
+        This one already had: it read "with no grayscale, K is 1 and the stack
+        is still 20 deep", which was measured under `id_based` and stayed in
+        the document after `compact` became the default. 20 is still reachable
+        — it is what `id_based` gives — but it stopped describing what the app
+        does out of the box, and nothing failed to say so. Hence this test.
+
+        Measured 2026-08-24 on the reference annotation with its grayscale
+        removed, `Clear grazing overlaps too` on:
+
+            414 crossings, 0 decided, K = 1, 5 stack levels, 85.9 px thick
+            (`compact`); 20 stack levels, 273.9 px (`id_based`)
+
+        The point being pinned is the INEQUALITY, not the constants: K counts
+        only what the evidence decided, so with no evidence it collapses to 1
+        while the film that geometry still forces is several levels deep. A
+        change that made K track the stack would be a change in what K means.
+        """
+        if not REFERENCE_SCENE.is_dir():
+            self.skipTest("reference dataset not present")
+        source = next(REFERENCE_SCENE.glob("*_centerlines.json"))
+        with tempfile.TemporaryDirectory() as tmp:
+            # the annotation alone: no image beside it means no evidence is
+            # even attempted, which is not the same code path as switching
+            # `use_image_evidence` off and is the one the README describes
+            blind = Path(tmp) / "no_grayscale"
+            blind.mkdir()
+            shutil.copyfile(source, blind / source.name)
+            engine = Engine()
+
+            def measure(order):
+                return engine.run(Settings(
+                    scene_path=str(blind), clear_grazing_overlaps=True,
+                    undecided_order=order))["report"]
+
+            compact = measure("compact")
+            id_based = measure("id_based")
+
+        self.assertFalse(compact["image_evidence"])
+        self.assertEqual(compact["n_crossings"], 414)
+        self.assertEqual(compact["n_decided"], 0)
+        self.assertEqual(compact["n_abstained"], 414)
+
+        # K collapses; the film does not
+        self.assertEqual(compact["n_layers"], 1)
+        self.assertEqual(id_based["n_layers"], 1)
+        self.assertGreater(compact["n_stack_levels"], compact["n_layers"])
+        self.assertGreater(compact["film_thickness_px"], 50.0)
+
+        # the numbers the README quotes
+        self.assertEqual(compact["n_stack_levels"], 5)
+        self.assertEqual(id_based["n_stack_levels"], 20)
+        self.assertAlmostEqual(compact["film_thickness_px"], 85.9, delta=0.2)
+
+    def test_stack_levels_never_fall_below_k(self):
+        """`stack_levels` adds edges to `assign_layers`; it never removes one.
+
+        Both are the longest chain in the same "is above" graph — K over the
+        evidence-decided relations, levels over every constraint — so levels
+        < K would mean the second had lost a relation the first kept.
+        """
+        if not REFERENCE_SCENE.is_dir():
+            self.skipTest("reference dataset not present")
+        engine = Engine()
+        for grazing in (False, True):
+            for evidence in (False, True):
+                with self.subTest(grazing=grazing, evidence=evidence):
+                    report = engine.run(Settings(
+                        scene_path=str(REFERENCE_SCENE),
+                        use_image_evidence=evidence,
+                        clear_grazing_overlaps=grazing))["report"]
+                    self.assertGreaterEqual(report["n_stack_levels"],
+                                            report["n_layers"])
+        self.assertEqual(report["core_mode"], "flat")
+        self.assertAlmostEqual(report["core_px"], 7.5, places=9)
 
 
 class TestRealSceneShape(unittest.TestCase):

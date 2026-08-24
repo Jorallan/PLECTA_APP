@@ -4,7 +4,30 @@
  * rebuild -- panning, zooming and toggling layers must not be able to change a
  * result.
  */
-import { colourFor, css } from "./palette.js";
+import { colourFor, css, pairColour } from "./palette.js";
+
+/** Distance from a point to a polyline, in world units. Squared throughout
+ *  except for the one root at the end -- this runs once per instance per
+ *  pointer move, so the root that is not taken is the one that matters. */
+function polylineDistance(x, y, points) {
+  let best = Infinity;
+  for (let k = 1; k < points.length; k++) {
+    const ax = points[k - 1][0], ay = points[k - 1][1];
+    const bx = points[k][0], by = points[k][1];
+    const dx = bx - ax, dy = by - ay;
+    const span = dx * dx + dy * dy;
+    let t = span > 0 ? ((x - ax) * dx + (y - ay) * dy) / span : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = x - (ax + t * dx), ey = y - (ay + t * dy);
+    const distance = ex * ex + ey * ey;
+    if (distance < best) best = distance;
+  }
+  if (points.length === 1) {
+    const ex = x - points[0][0], ey = y - points[0][1];
+    best = ex * ex + ey * ey;
+  }
+  return Math.sqrt(best);
+}
 
 export class ProjectionView {
   constructor(canvas) {
@@ -14,7 +37,11 @@ export class ProjectionView {
     this.image = null;
     this.options = { showImage: true, showInstances: true, showCrossings: true,
                      showGrazing: false, colourMode: "level",
-                     layerMode: "all", layerRange: [0, 0] };
+                     layerMode: "all", layerRange: [0, 0],
+                     highlight: null, instance: null };
+    // per-instance bounding boxes, rebuilt with the result: instance picking
+    // rejects on these before it measures anything
+    this._boxes = null;
     // set by the controller to mirror pan/zoom into the other 2-D pane, so a
     // comparison is always of the same region at the same magnification
     this.onView = null;
@@ -133,7 +160,57 @@ export class ProjectionView {
 
   setResult(result) {
     this.result = result;
+    this._boxes = null;
     this.invalidate();
+  }
+
+  /** Every instance with its bounding box, computed once per result. */
+  _instanceBoxes() {
+    if (this._boxes) return this._boxes;
+    this._boxes = (this.result?.instances || []).map((record) => {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const [x, y] of record.xy) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      return { record, minX, minY, maxX, maxY };
+    });
+    return this._boxes;
+  }
+
+  /** The instance whose centreline runs nearest a screen point, or null.
+   *
+   *  Bounding boxes first: on a real scene that is 300 rejections rather than
+   *  30 000 distance tests, which is what keeps this inside one pointer move.
+   *  An instance the level range has hidden is not pickable -- what you cannot
+   *  see, you cannot have meant.
+   */
+  pickInstance(clientX, clientY, slackPx = 4) {
+    if (!this.result || !this.options.showInstances) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const scale = Math.max(1e-6, this.view.scale);
+    const x = (clientX - rect.left - this.view.x) / scale;
+    const y = (clientY - rect.top - this.view.y) / scale;
+    const slack = slackPx / scale;
+    const [low, high] = this.options.layerRange;
+    let best = null;
+    let bestDistance = Infinity;
+    for (const box of this._instanceBoxes()) {
+      const record = box.record;
+      if (this.options.layerMode === "isolate"
+          && (record.level < low || record.level > high)) continue;
+      const reach = record.radius + slack;
+      if (x < box.minX - reach || x > box.maxX + reach
+          || y < box.minY - reach || y > box.maxY + reach) continue;
+      const distance = polylineDistance(x, y, record.xy);
+      if (distance <= reach && distance < bestDistance) {
+        bestDistance = distance;
+        best = record;
+      }
+    }
+    return best;
   }
 
   setOptions(patch) {
@@ -190,18 +267,33 @@ export class ProjectionView {
     const focused = (record) => this.options.layerMode === "all"
       || (record.level >= low && record.level <= high);
     const focus = this.options.highlight;
-    const involved = focus ? new Set([focus.i, focus.j]) : null;
-    const stroke = (record, dim) => {
-      const colour = colourFor(record, this.options.colourMode, extent);
-      const starring = involved && involved.has(record.id);
-      ctx.strokeStyle = starring ? "rgba(255, 236, 140, 0.98)"
-        : css(colour, dim ? 0.16 : focus ? 0.4 : 0.95);
-      ctx.lineWidth = Math.max(0.6, record.radius * (dim ? 1.0 : 2))
-        * (starring ? 1.25 : 1);
+    const solo = this.options.instance;
+    const anyPick = Boolean(focus) || (solo !== null && solo !== undefined);
+    const trace = (points) => {
       ctx.beginPath();
-      const points = record.xy;
       ctx.moveTo(points[0][0], points[0][1]);
       for (let k = 1; k < points.length; k++) ctx.lineTo(points[k][0], points[k][1]);
+    };
+    const stroke = (record, dim) => {
+      const colour = colourFor(record, this.options.colourMode, extent);
+      // the two rods of a picked crossing take the pair colours the inspector
+      // prints their numbers in; a soloed instance keeps its own colour, which
+      // is the only way its level or height still means something
+      const pair = pairColour(focus, record.id);
+      const soloed = record.id === solo;
+      const starring = Boolean(pair) || soloed;
+      const width = Math.max(0.6, record.radius * (dim ? 1.0 : 2))
+        * (starring ? 1.3 : 1);
+      if (soloed) {
+        ctx.strokeStyle = "rgba(255, 236, 140, 0.34)";
+        ctx.lineWidth = width + 9 / Math.max(0.2, this.view.scale);
+        trace(record.xy);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = pair ? css(pair, 0.98)
+        : css(colour, dim ? 0.16 : soloed ? 1 : anyPick ? 0.28 : 0.95);
+      ctx.lineWidth = width;
+      trace(record.xy);
       ctx.stroke();
     };
     if (this.options.layerMode === "highlight") {

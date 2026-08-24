@@ -12,6 +12,24 @@ const DEPTH = [
   [200, 208, 110], [240, 176, 84], [238, 122, 70], [226, 78, 82],
 ];
 
+/** The two rods of one crossing, told apart. The same pair colours the numbers
+ *  in the inspector and the rods themselves, so "rod 100 is on top of rod 150"
+ *  can be read off the picture instead of counted out. Chosen to clash with
+ *  nothing already meaningful here: gold is the picked crossing, violet its
+ *  relations, amber abstention, red a flip. */
+const PAIR = [[86, 214, 255], [255, 122, 205]];
+
+/** Which of the pair an instance takes in a crossing, or null if neither. */
+export function pairColour(crossing, id) {
+  if (!crossing) return null;
+  if (id === crossing.i) return PAIR[0];
+  if (id === crossing.j) return PAIR[1];
+  return null;
+}
+
+export const pairA = () => PAIR[0];
+export const pairB = () => PAIR[1];
+
 const lerp = (a, b, t) => a + (b - a) * t;
 
 export function instanceColour(id) {

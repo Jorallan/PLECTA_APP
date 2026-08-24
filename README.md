@@ -8,10 +8,16 @@ and places each instance at a metric height so that nothing interpenetrates.
 Then it shows you the film and exports it.
 
 It runs PLECTA's depth stage (`plecta/depth.py` in
-[PLECTA](https://github.com/Jorallan/PLECTA)) — occlusion-continuity
-evidence, calibrated probabilities with abstention, minimum-weight feedback
-arc set, minimal-K layering, compact-stack metric z. Point the app at a
-checkout with `PLECTA_SOURCE`, or install PLECTA into the same environment.
+[PLECTA](https://github.com/Jorallan/PLECTA)) — occlusion-continuity evidence
+scored as a signed, noise-normalised margin with abstention, minimum-weight
+feedback arc set, minimal-K layering, compact-stack metric z. Point the app at
+a checkout with `PLECTA_SOURCE`, or install PLECTA into the same environment.
+
+Each crossing reports a signed evidence score `s`; `sign(s)` says which
+filament is on top, `|s|` is the confidence the ordering is weighted by, and
+`|s| < 0.40` abstains. The `p` in the export is an uncalibrated monotone
+relabelling of `s`, kept for schema compatibility — do not read it as a
+probability.
 
 **It is not a DEM generator.** No bending stiffness, no bead chains, no
 contact mechanics, no filament migration. It reconstructs depth from an
@@ -25,7 +31,7 @@ python -m venv .venv
 
 .\.venv\Scripts\python.exe run.py                                # http://127.0.0.1:8770
 .\.venv\Scripts\python.exe run.py --scene "C:\path\to\scene"     # headless report
-.\.venv\Scripts\python.exe -m unittest discover -s tests -t .      # 63 tests, ~2 s
+.\.venv\Scripts\python.exe -m unittest discover -s tests -t .      # 112 tests, ~6 s
 ```
 
 `Start PLECTA App.bat` finds a Python and starts the same thing. If the one it
@@ -71,24 +77,47 @@ python docs/generate_parameter_reference.py    # writes docs/PARAMETERS.md
 the tests that compare code against code still run everywhere, and the one
 that checks the document is fresh skips where `docs/` was never checked out.
 
-Ten, all independent, plus the two paths above:
+Ten, all independent, plus the three paths above:
 
 | | |
 |---|---|
 | **Filament radius** | half the annotated width, or one fixed radius |
+| **Radius (px)** | the fixed value, and the fallback for any instance with no annotated width |
 | **Crossing merge distance** | intersection hits closer than this are one crossing |
 | **Image evidence** | decide over/under from occlusion, or abstain everywhere |
-| **Abstention band** | how unsure is too unsure to call |
+| **Abstention threshold** | how strong the evidence margin has to be before a side is claimed |
 | **Extra contact gap** | added to `r_i + r_j`; 0 means touching |
 | **Stacking of undecided pairs** | `compact` colours the overlap graph so non-overlapping filaments share levels; `id_based` is PLECTA's instance-id order. Decided over/unders are obeyed either way |
 | **Clear grazing overlaps** | off = PLECTA's constraint set (crossings only), and the gate reports the interpenetration that leaves; on = grazing pairs cleared too |
 | **Pixel size** | 0 keeps everything in pixels; auto-detected from image metadata, or guessed from the file name |
 | **Show lengths in** | pixels, nanometres or micrometres — display and export only |
 
-Nothing derived is exposed: the evidence window follows the radii, the
-calibrated logistic weights are a calibration rather than a preference, and the
+Nothing derived is exposed: the evidence core is a flat 7.5 px with the window
+at `max(22, 3·core)` and no radius entering the evidence path at all, the
+single channel's weight is fixed by measurement rather than preference, and the
 layer count is inferred, so there is no budget to set and no infeasible budget
-to set it to.
+to set it to. Which scoring rule ran is likewise not a preference — it is a
+reproduction switch, and reproducing a stored record takes four fields set
+together, so it lives in PLECTA rather than here.
+
+## Parameter sets
+
+Tuning costs minutes, so its result is saved rather than left to be remembered.
+An accepted tune writes a **named parameter set** into the folder it was tuned
+on, under `plecta_presets/` — beside the images, not in an application folder
+the next machine will not have — and the **Parameter sets** panel lists every
+set it finds in the loaded scene's folder and its parent, newest first. `Load`
+applies it; `Look in…` adds another folder to the search; `Save set` snapshots
+whatever is on screen now, tuned or not.
+
+A set holds the app's parameters *and* a copy of PLECTA's tuned grouping YAML,
+so moving the folder moves everything the set needs. Two things it deliberately
+does not do: it never stores a path to your images — loading somebody else's set
+must not be able to swap the data under the reconstruction — and if its copy of
+the YAML has since been deleted, it still loads the parameters and says what is
+gone rather than failing. Folders tuned before any of this existed are not a
+dead end: a loose `plecta_tuned*.yaml` is listed too, as a configuration with no
+parameters attached.
 
 ## Views
 
@@ -114,11 +143,41 @@ touches the reconstruction.
   untuned and tuned scores stay on screen because only the untuned one is an
   independent check.
 
+## Hovering
+
+What the pointer picks follows what is drawn, and the bar above the projection
+says which of the two is live. Picking something invisible would be a trap, and
+picking both at once an ambiguity.
+
+* **crossings** on — hovering reads crossings, as it always has. The two rods of
+  the one under the pointer are now drawn in the two colours their numbers are
+  printed in, so *rod 100 is on top of rod 150* can be read off the picture
+  instead of counted out.
+* **crossings** and **grazing** off, **instances** on — hovering reads whole
+  filaments. One lights up and the rest step back, and the panel reports its
+  skeleton length, end-to-end distance and tortuosity, its measured width beside
+  the radius the run actually used, its height, its stack level and its K layer,
+  and how many crossings it is on top of, under, or undecided at.
+
+Both work in the depth view as well as the projection — in 3-D the filament
+nearest the camera wins, which is the one you can see — and a pick in either
+view lights up in the other. Clicking pins, clicking again or `Esc` releases.
+
 The **levels** bar highlights or isolates a range of stack levels in both 2-D
 and 3-D at once. Two depth counts are reported: `K decided` is PLECTA's layer
 count from evidence-decided relations only, and `stack levels` is the depth the
-solved film actually has (they differ whenever crossings abstain — with no
-grayscale, K is 1 and the stack is still 20 deep).
+solved film actually has.
+
+They differ whenever crossings abstain, and the gap is why both are shown. Strip
+the grayscale off the reference scene and all 414 of its crossings abstain, so K
+falls to 1 — while the film solved from the same geometry is still 5 levels and
+85.9 px thick, because two rods that overlap in projection must clear each other
+whether or not the image could say which was on top. **K = 1 means the evidence
+forces one layer, never that the film is flat.**
+
+How deep that stack comes out is set by `Stacking of undecided pairs`, which
+places exactly the pairs K ignores: on that same grayscale-free scene, 5 levels
+under `compact` and 20 under `id_based` (measured 2026-08-24, grazing cleared).
 
 ## The control panel
 
@@ -131,8 +190,9 @@ sliders re-run on release, not while dragging.
 
 The `Export` panel writes any of:
 
-* `*_depth.json` — instances, crossings with their probabilities and
-  abstentions, and the full solver report
+* `*_depth.json` — instances, crossings with their evidence score, the
+  probability relabelling of it and their abstentions, and the full solver
+  report (including which scoring rule and threshold produced it)
 * `*_centerlines3d.csv` — one row per centreline point with its solved z
 * `*_tubes.ply` / `*_tubes.obj` — swept circular tubes, one object per instance
 * `*_resem.png` — the re-rendered SEM image
@@ -148,6 +208,7 @@ plecta_app/
   render_sem.py         the forward model: reconstruction -> SEM-like image
   pipeline.py           staged, cached engine
   settings.py           every parameter, in one place; generates the UI
+  presets.py            named parameter sets, saved inside the dataset folder
   tubes.py              swept tubes, PLY / OBJ / CSV / JSON writers
   server.py             loopback HTTP API, native file dialogs, static hosting
 web/                    vanilla ES modules, no build step
@@ -159,9 +220,17 @@ tests/                  unittest suite, incl. parity against real PLECTA
 `B58-B3-S2_100_Electron_TLD_Custom_1.66_um__manual` (307 instances, 28 842
 centreline points, 1536×1024):
 
+Measured 2026-08-23 with `Clear grazing overlaps too` **on** and
+`Stacking of undecided pairs` = `compact` (the default), under PLECTA's shipped
+`noise_floored` evidence rule at `abstain_score = 0.40`:
+
 ```
-414 crossings, 381 decided, 33 abstained, 75 flipped, 7 raw cycles
-445 grazing overlaps cleared
-K = 8 layers, film thickness 258 px, 0 interpenetrating pairs
-0.61 s total (0.04 s on a re-run with a changed threshold)
+414 crossings, 307 decided, 107 abstained, 57 flipped, 5 raw cycles
+88 components (87 solved exactly), 445 grazing overlaps cleared
+K = 6 layers, 10 stack levels, film thickness 142.8 px, 0 interpenetrating
+0.47 s total (0.15 s on a re-run with a changed threshold — the image is
+not re-measured, only the decision is re-made)
 ```
+
+`tests/test_pipeline.py::TestReferenceNumbers` pins all of these, and its
+docstring records what moved and why.

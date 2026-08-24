@@ -25,6 +25,64 @@
 
     <div id="parameter-groups"></div>
 
+    <section class="block" data-group="Parameter sets">
+      <h2><span class="chevron">&#9660;</span>Parameter sets</h2>
+      <div class="block-body">
+        <div class="help">
+          Named parameters saved <em>inside the dataset folder</em>, under
+          <code>plecta_presets/</code>, so a tuned configuration travels with
+          the images it was tuned on. Loading one restores the parameters and
+          the tuned grouping configuration &mdash; never which images are open.
+        </div>
+        <div id="preset-list" class="preset-list"></div>
+        <div class="field">
+          <label for="preset-name">Save the current parameters as</label>
+          <input type="text" id="preset-name" spellcheck="false"
+                 placeholder="e.g. B58 SEM 1.66 &micro;m">
+          <div class="row">
+            <button id="preset-save">Save set</button>
+            <button id="preset-browse" title="also look for sets in another folder">Look in&hellip;</button>
+            <button id="preset-refresh">Refresh</button>
+          </div>
+        </div>
+        <div class="help" id="preset-where"></div>
+      </div>
+    </section>
+
+    <section class="block collapsed" data-group="Tune grouping">
+      <h2><span class="chevron">&#9660;</span>Tune grouping</h2>
+      <div class="block-body">
+        <div class="help">
+          Adapt PLECTA's grouping to your domain from a few annotated images.
+          Each folder needs a mask and its ground-truth instances. The frozen
+          release parameters are never modified &mdash; a separate config file
+          is written and applied on top.
+        </div>
+        <div class="field">
+          <label>Annotated scenes</label>
+          <div id="tune-scenes" class="help">none chosen</div>
+          <button id="tune-add" title="a folder holding a mask and its ground truth">Add folder&hellip;</button>
+          <button id="tune-add-pair" title="pick a mask and its ground truth explicitly">Add pair&hellip;</button>
+          <button id="tune-clear">Clear</button>
+        </div>
+        <div class="field">
+          <label title="candidate configurations evaluated; more is better and parallel">Budget</label>
+          <input type="number" id="tune-budget" min="50" max="2000" step="50" value="300">
+        </div>
+        <div class="field">
+          <label for="tune-preset-name"
+                 title="an accepted tune is saved as a parameter set under this name, in the first folder above">
+            Save the result as</label>
+          <input type="text" id="tune-preset-name" spellcheck="false"
+                 placeholder="(dated, if left blank)">
+        </div>
+        <button class="primary" id="tune-run">Tune</button>
+        <div class="help" id="tune-status"></div>
+        <pre id="tune-log" class="scene-note" style="max-height:9em;overflow:auto"></pre>
+        <div id="tune-result"></div>
+      </div>
+    </section>
+
     <section class="block">
       <h2>Loaded</h2>
       <div class="block-body">
@@ -87,6 +145,7 @@
         <label><input type="checkbox" id="show-instances" checked> instances</label>
         <label><input type="checkbox" id="show-crossings" checked> crossings</label>
         <label><input type="checkbox" id="show-grazing"> grazing</label>
+        <span class="pick-mode" id="pick-mode">hover: crossings</span>
       </div>
       <canvas id="canvas2d"></canvas>
     </div>
