@@ -6,10 +6,22 @@ import unittest
 from dataclasses import fields
 from pathlib import Path
 
+from plecta_app.depth import DepthParams
 from plecta_app.pipeline import Engine
 from plecta_app.reference import FIXED_CONSTANTS, RENDER_FIELDS, REPORT_FIELDS
 from plecta_app.render_sem import RenderParams
 from plecta_app.settings import CATALOG, Settings
+
+# Which live `DepthParams` field each fixed-constant row quotes. The document
+# is generated, but these VALUES are hand-written prose, so regenerating it
+# cannot catch a physics change that moved one of them — this mapping can.
+QUOTED_CONSTANTS = {
+    "w_intensity": ("w_intensity",),
+    "w_sharpness": ("w_sharpness",),
+    "window_px / core_px": ("window_px", "core_px"),
+    "min_flank_px": ("min_flank_px",),
+    "exact_max_nodes": ("exact_max_nodes",),
+}
 
 ROOT = Path(__file__).resolve().parent.parent
 # Both live in the gitignored `docs/`, so neither exists in a fresh clone.
@@ -43,6 +55,26 @@ class TestReferenceCoverage(unittest.TestCase):
         self.assertGreater(len(FIXED_CONSTANTS), 0)
         for name, value, why in FIXED_CONSTANTS:
             self.assertTrue(name and value and why)
+
+    def test_fixed_constants_quote_the_live_values(self):
+        """The numbers in the document must be the numbers PLECTA is using.
+
+        These rows are prose, rendered verbatim into `docs/PARAMETERS.md` and
+        pinned there byte-for-byte — so a stale number is enforced as correct
+        rather than caught. This is the check that fails instead, naming the
+        constant that moved.
+        """
+        params = DepthParams()
+        quoted = {name: value for name, value, _why in FIXED_CONSTANTS}
+        for name, attributes in QUOTED_CONSTANTS.items():
+            self.assertIn(name, quoted,
+                          f"{name} is no longer a fixed-constants row")
+            for attribute in attributes:
+                live = getattr(params, attribute)
+                text = f"{live:g}" if isinstance(live, float) else str(live)
+                self.assertIn(text, quoted[name],
+                              f"{name} quotes {quoted[name]!r}, but "
+                              f"DepthParams.{attribute} is {live!r}")
 
     def test_the_document_on_disk_is_current(self):
         """Build the document in memory and compare, without writing to disk.

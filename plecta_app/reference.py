@@ -21,19 +21,22 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "Several segment hits along one shallow contact are merged into one "
      "crossing (see `crossing_merge_px`)."),
     ("n_decided", "evidence",
-     "Crossings where the image evidence produced a call: |p - 0.5| is at or "
-     "above the abstention band. This is about evidence only — a decided "
-     "crossing may still be overruled later."),
+     "Crossings where the image evidence produced a call: the signed evidence "
+     "score satisfies |s| >= the abstention threshold (0.40 by default, in "
+     "score units). This is about evidence only — a decided crossing may still "
+     "be overruled later."),
     ("n_abstained", "evidence",
-     "Crossings the evidence could not call: |p - 0.5| inside the band, or too "
+     "Crossings the evidence could not call: |s| below the threshold, or too "
      "few clean flank samples, or no image at all. They are still separated in "
      "z; they simply claim no side."),
     ("n_relations_flipped", "evidence",
      "Decided crossings whose local call the single consistent order could NOT "
      "satisfy, so it was reversed. Resolving a contradiction requires "
-     "reversing at least one relation in it; the solver reverses the set with "
-     "the least total confidence. The raw probability is kept either way, so "
-     "the original reading is always visible."),
+     "reversing at least one relation in it, and the solver maximises the "
+     "total satisfied score. Note a measured defect recorded in PLECTA: the "
+     "pass re-derives a whole connected component at once, so it can also "
+     "reverse relations that lie on no contradiction cycle. The raw local "
+     "score is kept either way, so the original reading is always visible."),
     ("n_precedence_cycles_raw", "evidence",
      "Groups of filaments whose RAW local calls cannot all be true at once — "
      "A over B, B over C, C over A — counted before the global order corrects "
@@ -50,8 +53,10 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "exact maximum-weight ordering rather than the greedy one."),
     ("n_grazing_overlaps", "geometry",
      "Pairs whose STROKES overlap in projection without their centrelines "
-     "crossing — abutting ends, side-by-side runs, shallow grazes. They carry "
-     "no occlusion to read, so they can only ever abstain."),
+     "crossing — abutting ends, side-by-side runs, shallow grazes. The app "
+     "always enters them as abstained: clearance, no opinion. (PLECTA can "
+     "optionally read the image at the point of closest approach instead — "
+     "`grazing_evidence` — and that option is not exposed here.)"),
     ("grazing_constrained", "geometry",
      "Whether those pairs were required to clear each other. False is "
      "PLECTA's own constraint set (crossings only) and leaves them free to "
@@ -89,6 +94,26 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "Whether over/under came from the image at all. False means every "
      "crossing abstained and the vertical order is a deterministic tie-break "
      "on instance id, not a measurement."),
+    ("scoring", "provenance",
+     "Which of PLECTA's evidence rules produced the scores. `noise_floored` is "
+     "the shipped one: a single intensity channel, s = 2 * F_inf, normalised "
+     "by the larger of the two rods' own contrast and twice the within-rod "
+     "flank noise. The other two are the superseded log-odds-shaped rules, "
+     "retained for reproducing stored records."),
+    ("abstain_threshold", "provenance",
+     "The |s| a crossing had to reach to be decided, in score units, as this "
+     "run applied it. Under `noise_floored` it is `abstain_score` directly; "
+     "under the two legacy rules it is `abstain_band` converted exactly to "
+     "score units (0.15 -> 0.6190). Stamped here so a stored run says what it "
+     "decided at rather than depending on the defaults of the day."),
+    ("core_mode", "provenance",
+     "How the crossing core was sized. `flat` is shipped: a constant, with no "
+     "radius entering the evidence path at all. `radius_scaled` is the "
+     "historical `max(core_px, 1.1*(r_i+r_j)/2 + 2)`, retained for "
+     "reproduction."),
+    ("core_px", "provenance",
+     "The core half-size in pixels: the constant itself under `flat`, the "
+     "floor of the radius-scaled expression under `radius_scaled`."),
     ("timings_s", "provenance",
      "Seconds per stage. Stages are cached on exactly what changes them, so "
      "moving a threshold re-runs the decision, not the measurement."),
@@ -104,15 +129,27 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
 # ── constants that are deliberately NOT parameters ────────────────────────
 
 FIXED_CONSTANTS: List[Tuple[str, str, str]] = [
-    ("w_intensity / w_sharpness", "2.446 / 1.576",
-     "The calibrated logistic weights, fitted by PLECTA on a 12-scene "
-     "development nucleus (830 matched crossings). A calibration, not a "
-     "preference: refitting them outside that set would invalidate the "
-     "probability scale that the abstention band is expressed in."),
-    ("window_px / core_px", "22 / 6 px floors",
-     "The evidence sampling geometry, DERIVED from the radii: "
-     "core = max(6, 1.1*(r_i+r_j)/2 + 2) and window = max(22, 3*core). "
-     "Exposing them would let the UI contradict the geometry it samples."),
+    ("w_intensity", "2.0",
+     "The single channel weight: the score IS w_intensity * F_inf, so this "
+     "sets the units `abstain_score` is measured in. Pinned at 2 by "
+     "measurement on the clean held-out set, not a preference — moving it "
+     "would move the meaning of the threshold with it."),
+    ("w_sharpness", "1.0",
+     "Read only by the two legacy scoring rules; the shipped rule has no "
+     "sharpness channel. It was dropped on measurement: the channel decided "
+     "0.2% of real crossings, agreed with the intensity channel at chance "
+     "(kappa ~ +0.09), scored 0.54-0.59 standalone, and changed zero "
+     "directions across 2649 crossings. The old logistic pair was "
+     "(2.446, 1.576)."),
+    ("window_px / core_px", "22 px window floor / 7.5 px flat core",
+     "The evidence sampling geometry. The core is a CONSTANT 7.5 px "
+     "(core_mode=\"flat\") and reads no radius at all; window = "
+     "max(22, 3*core) follows it. 7.5 px matched the oracle per-rod core's "
+     "decision rate (88.0% vs 87.5%) on the clean held-out set. "
+     "core_mode=\"radius_scaled\" retains the historical "
+     "max(core_px, 1.1*(r_i+r_j)/2 + 2) for reproducing stored records, which "
+     "also needs core_px = 6.0. Exposing either would let the UI contradict "
+     "the geometry it samples."),
     ("min_flank_px", "6",
      "Fewer clean flank samples than this and the crossing abstains for want "
      "of support rather than being measured badly."),

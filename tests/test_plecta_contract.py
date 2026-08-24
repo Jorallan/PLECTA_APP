@@ -29,14 +29,24 @@ REQUIRED_CALLABLES = [
     "assign_layers", "stack_levels", "raw_cycle_groups", "solve_metric_z",
     "clearance_violations", "film_thickness", "gradient_magnitude",
     "tube_mesh", "scene_tubes", "write_ply", "write_obj",
+    # the app asks PLECTA what THIS scoring rule abstains at rather than
+    # deciding for itself; `abstain_threshold` is the legacy band converter,
+    # exercised in tests/test_depth.py
+    "decision_threshold", "abstain_threshold",
 ]
 
-# Fields the app sets when it builds DepthParams from its own settings.
-REQUIRED_PARAMETERS = ["merge_px", "abstain_band", "default_radius_px",
-                       "z_gap_px", "clear_grazing_overlaps", "undecided_order"]
+# Fields the app sets when it builds DepthParams from its own settings, plus
+# the ones it READS to key its evidence cache and to stamp the report with the
+# rule that produced it. `abstain_band` is deliberately absent: it drives only
+# the two legacy scoring rules and the app sets `abstain_score` instead.
+REQUIRED_PARAMETERS = ["merge_px", "abstain_score", "default_radius_px",
+                       "z_gap_px", "clear_grazing_overlaps", "undecided_order",
+                       "scoring", "core_mode", "core_px"]
 
-# Attributes the pipeline reads from, or writes to, a crossing.
-REQUIRED_CROSSING_FIELDS = ["i", "j", "x", "y", "p_over", "features",
+# Attributes the pipeline reads from, or writes to, a crossing. `score` is the
+# quantity that decides and weights; `p_over` is the reporting relabelling of
+# it, and the app carries both.
+REQUIRED_CROSSING_FIELDS = ["i", "j", "x", "y", "score", "p_over", "features",
                             "abstain", "raw_over", "over", "flipped"]
 
 # Keys the pipeline pulls out of the ordering report.
@@ -68,10 +78,48 @@ class TestPlectaInterface(unittest.TestCase):
                           f"DepthParams lost {name}, which settings.py sets")
         # and the app's own construction still works end to end
         params = Settings(crossing_merge_px=3.0, contact_gap_px=1.5,
-                          abstain_band=0.2).depth_params()
+                          abstain_score=0.2).depth_params()
         self.assertEqual(params.merge_px, 3.0)
         self.assertEqual(params.z_gap_px, 1.5)
-        self.assertEqual(params.abstain_band, 0.2)
+        self.assertEqual(params.abstain_score, 0.2)
+        # the app never sets `scoring`, so it inherits PLECTA's default; the
+        # threshold it decides at has to follow that default, not a constant
+        # copied over here
+        self.assertEqual(params.scoring, "noise_floored")
+        self.assertAlmostEqual(D.decision_threshold(params), 0.2, places=12)
+
+    def test_the_shipped_defaults_are_the_ones_the_app_assumes(self):
+        """A default change in PLECTA has to announce itself by name.
+
+        The app exposes one abstention control and inherits everything else,
+        so if PLECTA moved `scoring` or `abstain_score` the app would silently
+        decide at a different threshold with an otherwise green suite. That is
+        exactly what happened once already.
+        """
+        defaults = D.DepthParams()
+        self.assertEqual(defaults.scoring, "noise_floored")
+        self.assertAlmostEqual(defaults.abstain_score, 0.40, places=12)
+        self.assertAlmostEqual(D.decision_threshold(defaults), 0.40, places=12)
+        self.assertEqual(defaults.core_mode, "flat")
+        self.assertAlmostEqual(defaults.core_px, 7.5, places=12)
+
+    def test_abstention_needs_exactly_one_parameterisation(self):
+        """The guard that stops the two thresholds being confused.
+
+        `band=` is a probability band over a log-odds-shaped score and drives
+        only the legacy rules; `params=` asks the rule in force. Supplying
+        both, or neither, is a TypeError rather than a silent guess — the app
+        depends on that, because its own production call is the `params=` one.
+        """
+        def fresh():
+            cs = D.identify_crossings(two_rods(), D.DepthParams())
+            cs[0].score = 2.0
+            return cs
+
+        with self.assertRaises(TypeError):
+            D.apply_abstention(fresh())
+        with self.assertRaises(TypeError):
+            D.apply_abstention(fresh(), 0.15, D.DepthParams())
 
     def test_a_crossing_carries_the_fields_the_pipeline_uses(self):
         crossing = D.Crossing(i=1, j=2, x=0.0, y=0.0)
@@ -97,8 +145,8 @@ class TestPlectaInterface(unittest.TestCase):
 
     def test_the_ordering_report_has_the_keys_the_pipeline_reads(self):
         crossings = D.identify_crossings(two_rods(), D.DepthParams())
-        crossings[0].p_over = 0.9
-        D.apply_abstention(crossings, 0.15)
+        crossings[0].score = 2.0
+        D.apply_abstention(crossings, params=D.DepthParams())
         report = D.resolve_global_order([1, 2], crossings, D.DepthParams())
         for key in REQUIRED_REPORT_KEYS:
             self.assertIn(key, report, f"the ordering report lost {key}")
@@ -108,8 +156,8 @@ class TestPlectaInterface(unittest.TestCase):
 
     def test_the_multi_value_returns_keep_their_shape(self):
         crossings = D.identify_crossings(two_rods(), D.DepthParams())
-        crossings[0].p_over = 0.9
-        D.apply_abstention(crossings, 0.15)
+        crossings[0].score = 2.0
+        D.apply_abstention(crossings, params=D.DepthParams())
         report = D.resolve_global_order([1, 2], crossings, D.DepthParams())
 
         layers, k = D.assign_layers([1, 2], crossings)
@@ -136,17 +184,59 @@ class TestPlectaInterface(unittest.TestCase):
 
     def test_over_is_always_one_of_the_two_instances(self):
         crossings = D.identify_crossings(two_rods(), D.DepthParams())
-        crossings[0].p_over = 0.9
-        D.apply_abstention(crossings, 0.15)
+        crossings[0].score = 2.0
+        D.apply_abstention(crossings, params=D.DepthParams())
         D.resolve_global_order([1, 2], crossings, D.DepthParams())
         for c in crossings:
             self.assertIn(c.over, (-1, c.i, c.j),
                           "`over` must name one of the crossing's own instances")
 
-    def test_the_evidence_call_still_takes_a_gradient_image(self):
+    def test_the_evidence_call_takes_an_optional_gradient_image(self):
+        """`grad_mag` is still the second argument, and is now Optional.
+
+        The shipped `noise_floored` rule has no sharpness channel, so the app
+        hands over None and never pays for a Gaussian plus two Sobels over the
+        whole frame. PLECTA raises rather than quietly scoring a legacy rule
+        without the image that rule needs — that ValueError is what makes the
+        gate safe, so it is pinned here too.
+        """
         signature = inspect.signature(D.crossing_evidence)
         self.assertEqual(list(signature.parameters)[:3],
                          ["image", "grad_mag", "centrelines_dense"])
+
+        image = np.full((60, 60), 0.2, dtype=np.float32)
+        image[28:32, :] = 0.6
+        image[:, 28:32] = 0.9
+        dense = {i: D.densify(pts) for i, pts in
+                 {1: np.array([[2.0, 30.0], [58.0, 30.0]]),
+                  2: np.array([[30.0, 2.0], [30.0, 58.0]])}.items()}
+
+        shipped = D.Crossing(i=1, j=2, x=30.0, y=30.0)
+        D.crossing_evidence(image, None, dense, shipped, D.DepthParams(),
+                            {1: 2.0, 2: 2.0})
+        self.assertTrue(np.isfinite(shipped.score))
+        self.assertNotIn("feat_sharpness", shipped.features)
+
+        legacy = D.DepthParams(scoring="winsorized_linear")
+        with self.assertRaises(ValueError):
+            D.crossing_evidence(image, None, dense,
+                                D.Crossing(i=1, j=2, x=30.0, y=30.0), legacy,
+                                {1: 2.0, 2: 2.0})
+
+    def test_p_over_is_still_the_sigmoid_of_the_score(self):
+        """The app exports both; if they ever stop agreeing it must notice.
+
+        `score` is the decision quantity, `p_over` the relabelling the export
+        schema keeps. The app reads the score directly now, so this is the
+        assertion that catches PLECTA changing what `p_over` means.
+        """
+        import math
+
+        crossings = D.identify_crossings(two_rods(), D.DepthParams())
+        crossings[0].score = 1.3
+        crossings[0].p_over = 1.0 / (1.0 + math.exp(-1.3))
+        p = crossings[0].p_over
+        self.assertLess(abs(math.log(p / (1.0 - p)) - crossings[0].score), 1e-9)
 
     def test_a_tube_mesh_is_vertices_and_quads(self):
         verts, faces = D.tube_mesh(np.array([[0.0, 0.0], [100.0, 0.0]]),

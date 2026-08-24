@@ -16,7 +16,28 @@ import numpy as np
 from plecta_app import depth as D
 
 
-def crossing(i, j, p_over, x=0.0, y=0.0, band=0.15):
+def crossing(i, j, score, x=0.0, y=0.0, params=None):
+    """A crossing carrying a signed evidence SCORE, thresholded the shipped way.
+
+    `apply_abstention(params=...)` asks PLECTA what the scoring rule in force
+    abstains at — `abstain_score` in score units under the shipped
+    `noise_floored` rule. That is the app's own production path
+    (`pipeline.run`), so it is what these tests drive.
+    """
+    c = D.Crossing(i=i, j=j, x=x, y=y)
+    c.score = score
+    c.p_over = 1.0 / (1.0 + math.exp(-score))
+    D.apply_abstention([c], params=params or D.DepthParams())
+    return c
+
+
+def legacy_crossing(i, j, p_over, x=0.0, y=0.0, band=0.15):
+    """The legacy `band=` route: a probability band over a log-odds score.
+
+    Kept deliberately, and only here: `band=` remains a supported API for
+    sweeping the operating point over a record made under one of the two
+    legacy scoring rules. It drives nothing on the shipped path.
+    """
     c = D.Crossing(i=i, j=j, x=x, y=y)
     c.p_over = p_over
     D.apply_abstention([c], band)
@@ -64,15 +85,15 @@ class TestCrossingIdentification(unittest.TestCase):
 
 class TestGlobalOrder(unittest.TestCase):
     def test_consistent_chain_is_kept(self):
-        cs = [crossing(1, 2, 0.9), crossing(2, 3, 0.9)]
+        cs = [crossing(1, 2, 2.0), crossing(2, 3, 2.0)]
         report = D.resolve_global_order([1, 2, 3], cs, D.DepthParams())
         self.assertEqual(report["n_precedence_cycles_raw"], 0)
         self.assertEqual(report["n_relations_flipped"], 0)
         self.assertEqual([c.over for c in cs], [1, 2])
 
     def test_cycle_flips_the_weakest_relation(self):
-        # A>B (.9), B>C (.9), C>A (.7) cannot hold with one z per rod
-        cs = [crossing(1, 2, 0.9), crossing(2, 3, 0.9), crossing(3, 1, 0.7)]
+        # A>B (s=2), B>C (s=2), C>A (s=1) cannot hold with one z per rod
+        cs = [crossing(1, 2, 2.0), crossing(2, 3, 2.0), crossing(3, 1, 1.0)]
         report = D.resolve_global_order([1, 2, 3], cs, D.DepthParams())
         self.assertEqual(report["n_precedence_cycles_raw"], 1)
         self.assertEqual(report["n_relations_flipped"], 1)
@@ -82,21 +103,50 @@ class TestGlobalOrder(unittest.TestCase):
         self.assertEqual(flipped[0].raw_over, 3)    # raw kept for inspection
 
     def test_abstained_crossings_do_not_order(self):
-        cs = [crossing(1, 2, 0.52)]
+        cs = [crossing(1, 2, 0.1)]
         report = D.resolve_global_order([1, 2], cs, D.DepthParams())
         self.assertTrue(cs[0].abstain)
         self.assertEqual(cs[0].over, -1)
         self.assertEqual(report["n_relations_flipped"], 0)
 
     def test_every_instance_gets_a_position(self):
-        cs = [crossing(1, 2, 0.9)]
+        cs = [crossing(1, 2, 2.0)]
         report = D.resolve_global_order([1, 2, 3], cs, D.DepthParams())
         self.assertEqual(sorted(report["position"]), [1, 2, 3])
 
 
+class TestLegacyAbstentionBand(unittest.TestCase):
+    """The `band=` route, exercised on purpose rather than by accident.
+
+    It is the right parameterisation for exactly one thing: sweeping
+    |p - 0.5| over a record made under one of the two legacy, log-odds-shaped
+    scoring rules. Band 0.15 is |score| >= 0.6190, so p = 0.7 decides and
+    p = 0.52 does not.
+    """
+
+    def test_a_probability_band_converts_to_the_same_score_threshold(self):
+        self.assertAlmostEqual(D.abstain_threshold(0.15), 0.6190392084062236,
+                               places=12)
+        self.assertFalse(legacy_crossing(1, 2, 0.7).abstain)
+        self.assertTrue(legacy_crossing(1, 2, 0.52).abstain)
+
+    def test_the_shipped_rule_ignores_the_band_entirely(self):
+        params = D.DepthParams()
+        self.assertEqual(params.scoring, "noise_floored")
+        self.assertAlmostEqual(D.decision_threshold(params), 0.40, places=12)
+        # a score of 0.5 is decided under the shipped 0.40 and abstained
+        # under the legacy band's 0.6190: the two are not interchangeable
+        self.assertFalse(crossing(1, 2, 0.5).abstain)
+        legacy = D.DepthParams(scoring="winsorized_linear")
+        c = D.Crossing(i=1, j=2, x=0.0, y=0.0)
+        c.score = 0.5
+        D.apply_abstention([c], params=legacy)
+        self.assertTrue(c.abstain)
+
+
 class TestLayers(unittest.TestCase):
     def test_k_is_the_longest_path_not_the_instance_count(self):
-        cs = [crossing(1, 2, 0.9), crossing(3, 4, 0.9)]
+        cs = [crossing(1, 2, 2.0), crossing(3, 4, 2.0)]
         D.resolve_global_order([1, 2, 3, 4], cs, D.DepthParams())
         layers, k = D.assign_layers([1, 2, 3, 4], cs)
         self.assertEqual(k, 2)                      # two independent pairs
@@ -104,14 +154,14 @@ class TestLayers(unittest.TestCase):
         self.assertEqual(layers[1], 1)
 
     def test_chain_of_three_needs_three_layers(self):
-        cs = [crossing(1, 2, 0.9), crossing(2, 3, 0.9)]
+        cs = [crossing(1, 2, 2.0), crossing(2, 3, 2.0)]
         D.resolve_global_order([1, 2, 3], cs, D.DepthParams())
         _layers, k = D.assign_layers([1, 2, 3], cs)
         self.assertEqual(k, 3)
 
     def test_deep_chain_does_not_recurse(self):
         ids = list(range(1, 400))
-        cs = [crossing(a, a + 1, 0.9) for a in ids[:-1]]
+        cs = [crossing(a, a + 1, 2.0) for a in ids[:-1]]
         D.resolve_global_order(ids, cs, D.DepthParams())
         _layers, k = D.assign_layers(ids, cs)
         self.assertEqual(k, len(ids))
@@ -122,7 +172,7 @@ class TestCompactOrder(unittest.TestCase):
 
     def test_non_conflicting_instances_share_a_level(self):
         # 1x2 and 3x4 conflict; nothing else does, so two levels suffice
-        cs = [crossing(1, 2, 0.5), crossing(3, 4, 0.5)]       # both abstain
+        cs = [crossing(1, 2, 0.0), crossing(3, 4, 0.0)]       # both abstain
         _position, level = D.compact_order([1, 2, 3, 4], cs)
         self.assertEqual(max(level.values()) + 1, 2)
         self.assertNotEqual(level[1], level[2])
@@ -132,7 +182,7 @@ class TestCompactOrder(unittest.TestCase):
         # a "star": rod 1 crosses everything, the leaves cross nothing.
         # id rank stacks all five; two levels are enough.
         ids = [1, 2, 3, 4, 5]
-        cs = [crossing(1, other, 0.5) for other in (2, 3, 4, 5)]
+        cs = [crossing(1, other, 0.0) for other in (2, 3, 4, 5)]
         _position, level = D.compact_order(ids, cs)
         # id rank would need five levels; two are enough, and which end the
         # hub lands on is the colourer's business, not the test's
@@ -141,7 +191,7 @@ class TestCompactOrder(unittest.TestCase):
         self.assertNotEqual(level[1], level[2])
 
     def test_decided_relations_are_still_obeyed(self):
-        cs = [crossing(1, 2, 0.95), crossing(2, 3, 0.95), crossing(1, 3, 0.5)]
+        cs = [crossing(1, 2, 2.0), crossing(2, 3, 2.0), crossing(1, 3, 0.0)]
         D.resolve_global_order([1, 2, 3], cs, D.DepthParams())
         position, level = D.compact_order([1, 2, 3], cs)
         for c in cs:
@@ -153,14 +203,14 @@ class TestCompactOrder(unittest.TestCase):
 
     def test_every_conflicting_pair_still_separates(self):
         ids = list(range(1, 12))
-        cs = [crossing(a, b, 0.5) for a in ids for b in ids if a < b and (a + b) % 3]
+        cs = [crossing(a, b, 0.0) for a in ids for b in ids if a < b and (a + b) % 3]
         _position, level = D.compact_order(ids, cs)
         for c in cs:
             self.assertNotEqual(level[c.i], level[c.j])
 
     def test_it_is_deterministic(self):
         ids = list(range(1, 20))
-        cs = [crossing(a, b, 0.5) for a in ids for b in ids if a < b and (a * b) % 5 == 0]
+        cs = [crossing(a, b, 0.0) for a in ids for b in ids if a < b and (a * b) % 5 == 0]
         first = D.compact_order(ids, cs)
         for _repeat in range(3):
             self.assertEqual(D.compact_order(ids, cs), first)
@@ -170,7 +220,7 @@ class TestMetricZ(unittest.TestCase):
     params = D.DepthParams()
 
     def test_compact_stack_touches_exactly(self):
-        cs = [crossing(1, 2, 0.9)]
+        cs = [crossing(1, 2, 2.0)]
         D.resolve_global_order([1, 2], cs, self.params)
         layers, _k = D.assign_layers([1, 2], cs)
         radii = {1: 3.0, 2: 4.0}
@@ -180,14 +230,14 @@ class TestMetricZ(unittest.TestCase):
 
     def test_gap_is_added_to_contact(self):
         params = D.DepthParams(z_gap_px=2.5)
-        cs = [crossing(1, 2, 0.9)]
+        cs = [crossing(1, 2, 2.0)]
         D.resolve_global_order([1, 2], cs, params)
         layers, _k = D.assign_layers([1, 2], cs)
         z, _status = D.solve_metric_z([1, 2], cs, {1: 3.0, 2: 4.0}, layers, params)
         self.assertAlmostEqual(z[1] - z[2], 9.5, places=9)
 
     def test_abstained_crossing_still_clears(self):
-        cs = [crossing(1, 2, 0.5)]                  # abstained
+        cs = [crossing(1, 2, 0.0)]                  # abstained
         report = D.resolve_global_order([1, 2], cs, self.params)
         layers, _k = D.assign_layers([1, 2], cs)
         radii = {1: 3.0, 2: 3.0}
@@ -203,7 +253,7 @@ class TestMetricZ(unittest.TestCase):
         self.assertEqual(set(z.values()), {0.0})
 
     def test_stacked_triple_is_feasible_and_tight(self):
-        cs = [crossing(1, 2, 0.9), crossing(2, 3, 0.8), crossing(1, 3, 0.7)]
+        cs = [crossing(1, 2, 2.0), crossing(2, 3, 1.5), crossing(1, 3, 1.0)]
         report = D.resolve_global_order([1, 2, 3], cs, self.params)
         layers, _k = D.assign_layers([1, 2, 3], cs)
         radii = {1: 2.0, 2: 3.0, 3: 4.0}
@@ -236,8 +286,8 @@ class TestDeterminism(unittest.TestCase):
         def once():
             cs = D.identify_crossings(dense, params)
             for index, c in enumerate(cs):          # deterministic pseudo-evidence
-                c.p_over = 0.5 + 0.4 * math.sin(index)
-            D.apply_abstention(cs, params.abstain_band)
+                c.score = 2.0 * math.sin(index)     # within |s| <= 2, as shipped
+            D.apply_abstention(cs, params=params)
             report = D.resolve_global_order(sorted(dense), cs, params)
             layers, k = D.assign_layers(sorted(dense), cs)
             z, _s = D.solve_metric_z(sorted(dense), cs, radii, layers, params,

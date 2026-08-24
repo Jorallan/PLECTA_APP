@@ -218,6 +218,20 @@ def _load_raster(path: Path) -> Scene:
     return _load_mask(path, frame.astype(bool))
 
 
+#: Path to a `plecta-tune` configuration applied when this module groups a
+#: binary mask, or "" for the frozen release parameters. Set by the engine
+#: before loading (see `pipeline.Engine.load_scene`) rather than threaded
+#: through every loader, because only ONE of the loaders groups anything.
+#: Writes are serialised by the server's lock.
+GROUPING_CONFIG: str = ""
+
+
+def set_grouping_config(path: str = "") -> None:
+    """Choose the grouping configuration used for binary-mask inputs."""
+    global GROUPING_CONFIG
+    GROUPING_CONFIG = str(path or "")
+
+
 def _import_plecta():
     """The PLECTA package, from an install or from a checkout on this machine.
 
@@ -259,7 +273,16 @@ def _load_mask(path: Path, mask: Optional[np.ndarray] = None) -> Scene:
     from plecta.predict import load_params, predict
 
     binary = read_mask(path) if mask is None else np.asarray(mask, dtype=bool)
-    _masks, graph, matching, chains = predict(binary, load_params(),
+    params = load_params()
+    tuned_note = ""
+    if GROUPING_CONFIG:
+        # A domain configuration from `plecta-tune`, applied on top of the
+        # frozen release values. PLECTA's own files are not modified.
+        from plecta.tune import apply_config
+
+        params = apply_config(params, GROUPING_CONFIG)
+        tuned_note = Path(GROUPING_CONFIG).name
+    _masks, graph, matching, chains = predict(binary, params,
                                               return_internals=True)
     grouped = centrelines_from_chains(graph, matching, chains)
     if not grouped:
@@ -273,6 +296,9 @@ def _load_mask(path: Path, mask: Optional[np.ndarray] = None) -> Scene:
                   source_kind="plecta_grouping")
     scene.notes.append("instances grouped from the binary mask by PLECTA"
                        + (f" ({source})" if source else ""))
+    if tuned_note:
+        scene.notes.append(f"grouping used the tuned configuration {tuned_note}"
+                           " — not the frozen release parameters")
     scene.notes.append("no annotated widths: set a fixed radius, or the default "
                        "is used")
     return scene

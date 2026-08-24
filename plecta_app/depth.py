@@ -68,6 +68,10 @@ identify_crossings = _plecta.identify_crossings
 identify_contacts = _plecta.identify_contacts
 crossing_evidence = _plecta.crossing_evidence
 apply_abstention = _plecta.apply_abstention
+# The |score| below which THIS scoring rule abstains. Re-exported so the
+# pipeline can stamp it into the report without reaching into `_plecta`.
+decision_threshold = _plecta.decision_threshold
+abstain_threshold = _plecta.abstain_threshold
 resolve_global_order = _plecta.resolve_global_order
 compact_order = _plecta.compact_order
 assign_layers = _plecta.assign_layers
@@ -85,6 +89,7 @@ write_obj = _plecta.export_obj
 __all__ = [
     "DepthParams", "Crossing", "densify", "identify_crossings",
     "identify_contacts", "crossing_evidence", "apply_abstention",
+    "decision_threshold", "abstain_threshold",
     "resolve_global_order", "compact_order", "assign_layers", "stack_levels",
     "raw_cycle_groups", "solve_metric_z", "clearance_violations",
     "film_thickness", "gradient_magnitude", "tube_mesh", "scene_tubes",
@@ -104,10 +109,18 @@ def score_crossings(image: Optional[np.ndarray], dense: Dict[int, np.ndarray],
                     crossings: List, params, radii: Optional[Dict] = None) -> None:
     """Evidence for every crossing at once; with no image, every one abstains.
 
-    PLECTA scores a crossing at a time (`crossing_evidence`) and builds the
-    gradient image inside `run_scene`. The app scores in one call because it
-    caches the result separately from the abstention band, and because it has
-    to handle "no image at all" — which is a supported input here, not there.
+    PLECTA scores a crossing at a time (`crossing_evidence`) and drives it from
+    `run_scene`. The app scores in one call because it caches the result
+    separately from the abstention threshold, and because it has to handle "no
+    image at all" — which is a supported input here, not there.
+
+    The gradient image is built only for the two legacy scoring rules, exactly
+    as `run_scene` does it: it has one consumer, the sharpness channel, and the
+    shipped `noise_floored` rule has no sharpness channel. Building it anyway
+    would be a Gaussian plus two Sobels over the whole frame, per evidence
+    cache miss, thrown away unread. `crossing_evidence` raises a clear
+    ValueError if a legacy rule is ever handed None, so the gate cannot go
+    quietly wrong.
     """
     if image is None:
         for c in crossings:
@@ -116,6 +129,7 @@ def score_crossings(image: Optional[np.ndarray], dense: Dict[int, np.ndarray],
             c.features["reason"] = 2.0      # no image evidence available
         return
     image = np.asarray(image, dtype=np.float32)
-    grad = gradient_magnitude(image)        # PLECTA's, so the edges match
+    grad = (None if params.scoring == "noise_floored"
+            else gradient_magnitude(image))   # PLECTA's, so the edges match
     for c in crossings:
         crossing_evidence(image, grad, dense, c, params, radii)

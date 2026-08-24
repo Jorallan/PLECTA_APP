@@ -4,11 +4,19 @@ Deliberately small. A parameter earns a place here only if it is (a) a real
 choice a user has to make and (b) independent -- nothing derived from another
 value is exposed. Things that are NOT parameters, and why:
 
-  * the logistic weights `w_intensity` / `w_sharpness` are a calibration, not a
-    preference: changing them invalidates the probability scale.
-  * the evidence window and core half-size are derived from the rod radii
-    (`core = max(6, 1.1 * (r_i + r_j) / 2 + 2)`, `window = max(22, 3 * core)`),
-    so exposing them would let the UI contradict the geometry.
+  * `w_intensity` is the single channel's weight and IS the score scale
+    (`s = w_intensity * F_inf`); the measurement pinned it at 2, and moving it
+    would move the meaning of `abstain_score` with it. `w_sharpness` is inert
+    under the shipped rule and exists only for the two legacy scoring rules.
+  * the evidence core is a flat 7.5 px constant (`core_mode="flat"`), measured
+    against oracle per-rod radii on the clean held-out set, and the window
+    `max(22, 3 * core)` follows it. Neither is a preference. The historical
+    radius-scaled core is retained in PLECTA for reproduction only.
+  * `scoring` is a reproduction switch, not a preference, and exposing it alone
+    would be a trap: the legacy behaviour is bit-identical only as the whole set
+    `scoring="winsorized_linear"` + `core_mode="radius_scaled"` + `core_px=6.0`
+    + `abstain_band=0.15`. Any single-field exposure matches no record. Reach
+    for it in PLECTA, not here.
   * the densify step and candidate radius are internal discretisation of the
     exact segment-intersection test.
   * layer count K is INFERRED (longest path in the order DAG). There is no
@@ -31,11 +39,12 @@ from .depth import DepthParams
 class Settings:
     scene_path: str = ""
     image_path: str = ""
+    grouping_config_path: str = ""    # a `plecta-tune` config, applied to grouping
     radius_source: str = "annotation_width"   # or "fixed"
     fixed_radius_px: float = 5.0
     crossing_merge_px: float = 8.0
     use_image_evidence: bool = True
-    abstain_band: float = 0.15
+    abstain_score: float = 0.40
     contact_gap_px: float = 0.0
     clear_grazing_overlaps: bool = False
     undecided_order: str = "compact"
@@ -44,7 +53,7 @@ class Settings:
 
     def depth_params(self) -> DepthParams:
         return DepthParams(merge_px=float(self.crossing_merge_px),
-                           abstain_band=float(self.abstain_band),
+                           abstain_score=float(self.abstain_score),
                            default_radius_px=float(self.fixed_radius_px),
                            z_gap_px=float(self.contact_gap_px))
 
@@ -70,12 +79,22 @@ CATALOG: List[Dict[str, Any]] = [
      "help": "Overrides the image found beside the instances — use it when "
              "a mask and its SEM live apart. It must be the same size as the "
              "instances, or evidence is switched off."},
+    {"name": "grouping_config_path", "kind": "path", "group": "Scene",
+     "label": "Tuned grouping config (optional)",
+     "pickers": [["config", "Config…"]],
+     "help": "A configuration from `plecta-tune`, adapting PLECTA's grouping "
+             "to your domain. Only affects inputs that are grouped here (a "
+             "binary mask); instances that arrive already separated are "
+             "unchanged. The frozen release parameters are never modified — "
+             "this is applied on top at run time."},
     {"name": "radius_source", "kind": "choice", "group": "Geometry",
      "label": "Filament radius",
      "choices": [["annotation_width", "Half the annotated width"],
                  ["fixed", "One fixed radius"]],
-     "help": "Radius sets both the evidence sampling scale and the contact "
-             "separation r_i + r_j used for metric z."},
+     "help": "Radius sets the contact separation r_i + r_j used for metric z, "
+             "the grazing-overlap test and the exported tube geometry. It no "
+             "longer affects the over/under evidence: the shipped rule samples "
+             "a flat core and reads no radius."},
     {"name": "fixed_radius_px", "kind": "number", "group": "Geometry",
      "label": "Radius (px)", "min": 0.5, "max": 40.0, "step": 0.5,
      "visible_when": {"radius_source": "fixed"},
@@ -84,16 +103,21 @@ CATALOG: List[Dict[str, Any]] = [
      "label": "Crossing merge distance (px)", "min": 1.0, "max": 40.0, "step": 0.5,
      "help": "Intersection hits closer than this are one crossing. A shallow "
              "crossing yields several segment hits along the same contact."},
-    {"name": "use_image_evidence", "kind": "toggle", "group": "Over / under",
+    {"name": "use_image_evidence", "kind": "toggle", "group": "Depth",
      "label": "Decide over/under from the image",
      "help": "Occlusion continuity through the crossing core. Off, or with no "
              "registered grayscale, every crossing abstains and the order is a "
              "deterministic tie-break."},
-    {"name": "abstain_band", "kind": "number", "group": "Over / under",
-     "label": "Abstention band", "min": 0.0, "max": 0.45, "step": 0.01,
+    {"name": "abstain_score", "kind": "number", "group": "Depth",
+     "label": "Abstention threshold (score units)",
+     "min": 0.0, "max": 2.0, "step": 0.05,
      "visible_when": {"use_image_evidence": True},
-     "help": "|p - 0.5| below this is called unidentifiable. Abstained "
-             "crossings still get clearance, just no preferred side."},
+     "help": "The evidence score |s| = |2 * F_inf| below which a crossing is "
+             "called unidentifiable. s is a noise-normalised margin, not a "
+             "probability: |s| <= 2 by construction, and 0.40 is PLECTA's "
+             "calibrated operating point (82.5% pooled decision rate). "
+             "Abstained crossings still get clearance, just no preferred "
+             "side."},
     {"name": "contact_gap_px", "kind": "number", "group": "Depth",
      "label": "Extra contact gap (px)", "min": 0.0, "max": 20.0, "step": 0.25,
      "help": "Added to r_i + r_j. 0 means touching rods under the compact-stack "
@@ -103,9 +127,10 @@ CATALOG: List[Dict[str, Any]] = [
      "help": "PLECTA's depth stage constrains centreline CROSSINGS only, and "
              "that is the default. Two rods can overlap in projection without their axes ever "
              "crossing, and off those pairs stay free — the gate then REPORTS "
-             "the interpenetration that leaves (149 pairs on the reference "
-             "scene). On, they are cleared too, as abstained pairs: clearance, "
-             "no opinion about which is on top."},
+             "the interpenetration that leaves (165 pairs on the reference "
+             "scene, measured 2026-08-23 at the default compact stacking). On, "
+             "they are cleared too, as abstained pairs: clearance, no opinion "
+             "about which is on top."},
     {"name": "undecided_order", "kind": "choice", "group": "Depth",
      "label": "Stacking of undecided pairs",
      "choices": [["compact", "Compact \u2014 as thin as the geometry allows"],
@@ -116,14 +141,14 @@ CATALOG: List[Dict[str, Any]] = [
              "level. COMPACT colours the overlap graph so non-overlapping "
              "filaments share one, and keeps whichever of the two gives the "
              "thinner film."},
-    {"name": "pixel_size_nm", "kind": "number", "group": "Scale",
+    {"name": "pixel_size_nm", "kind": "number", "group": "Geometry",
      "label": "Pixel size (nm)", "min": 0.0, "max": 1000.0, "step": 0.0001,
      "help": "0 keeps everything in pixels. Read from the image's own "
              "microscope metadata when there is any, otherwise guessed from "
              "the file name — check the note under Loaded before quoting it. "
              "Display and export only: the geometry is always solved in "
              "pixels."},
-    {"name": "length_unit", "kind": "choice", "group": "Scale",
+    {"name": "length_unit", "kind": "choice", "group": "Geometry",
      "label": "Show lengths in",
      "choices": [["px", "pixels"], ["nm", "nanometres"], ["um", "micrometres"]],
      "visible_when": {},
