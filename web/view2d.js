@@ -342,8 +342,7 @@ export class ProjectionView {
     const span = nice * magnitude;                 // in display units
     const pixels = (span / perPx) * this.view.scale;
     if (!Number.isFinite(pixels) || pixels < 8) return;
-    const label = `${span >= 1 ? span : span.toPrecision(2)} `
-      + (unit === "um" ? "\u00b5m" : unit);
+    const label = `${span >= 1 ? span : span.toPrecision(2)} ${unitLabel(unit)}`;
     const x = 14;
     const y = box.height - 18;
     ctx.save();
