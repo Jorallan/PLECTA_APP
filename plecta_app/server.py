@@ -14,7 +14,7 @@ import traceback
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Callable, Dict, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
 from . import presets
@@ -37,6 +37,18 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8",
 _engine = Engine()
 _lock = threading.Lock()
 _image_cache: Dict[str, bytes] = {}
+
+
+class NotFound(Exception):
+    """A request that was well formed but names something that is not there."""
+
+
+class Raw(NamedTuple):
+    """A handler's answer when it is not JSON: an image, and any extra header."""
+
+    body: bytes
+    content_type: str
+    headers: Dict[str, str] = {}
 
 
 def _background_png(path: Path, max_side: int = 1600) -> bytes:
@@ -150,6 +162,15 @@ def _pick(kind: str, start: str = "") -> dict:
     return {"path": str(Path(chosen)) if chosen else None}
 
 
+def _result_and_scene(payload: Dict[str, Any]) -> tuple:
+    """A finished run and the scene it came from, under one lock."""
+    settings = coerce(payload.get("settings"))
+    with _lock:
+        return (_engine.run(settings),
+                _engine.load_scene(settings.scene_path, settings.image_path,
+                                   settings.grouping_config_path))
+
+
 def _render_png(payload: Dict[str, Any]) -> tuple:
     """Re-render a finished reconstruction as an SEM-like image.
 
@@ -159,12 +180,8 @@ def _render_png(payload: Dict[str, Any]) -> tuple:
     import numpy as np
     from PIL import Image
 
-    settings = coerce(payload.get("settings"))
     params = render_sem.RenderParams(**_render_fields(payload))
-    with _lock:
-        result = _engine.run(settings)
-        scene = _engine.load_scene(settings.scene_path, settings.image_path,
-                                   settings.grouping_config_path)
+    result, scene = _result_and_scene(payload)
     reference = (scene_io.read_gray(scene.image_path)
                  if scene.image_path is not None else None)
     image = render_sem.render(result, params, reference=reference)
@@ -182,11 +199,7 @@ def _tune(payload: Dict[str, Any]) -> dict:
     correlation is an in-sample fit of the appearance model and no longer an
     independent check on the reconstruction.
     """
-    settings = coerce(payload.get("settings"))
-    with _lock:
-        result = _engine.run(settings)
-        scene = _engine.load_scene(settings.scene_path, settings.image_path,
-                                   settings.grouping_config_path)
+    result, scene = _result_and_scene(payload)
     if scene.image_path is None:
         raise ValueError("tuning needs a registered grayscale to fit against")
     reference = scene_io.read_gray(scene.image_path)
@@ -241,6 +254,119 @@ def _export(payload: Dict[str, Any]) -> dict:
             "report": result["report"]}
 
 
+# ── the endpoints ─────────────────────────────────────────────────────────
+#
+# A GET handler takes the parsed query, a POST handler takes the decoded body.
+# Both return a dict to be sent as JSON, or a `Raw` when the answer is an
+# image. The two tables below are the whole API surface; anything not in them
+# falls through to the static files (GET) or to a 404 that says so (POST).
+
+
+def _query(query: Dict[str, list], key: str) -> str:
+    return (query.get(key) or [""])[0]
+
+
+def _scene_of(query: Dict[str, list]) -> scene_io.Scene:
+    """The scene three GET endpoints all address the same way."""
+    return _engine.load_scene(_query(query, "path"), _query(query, "image"),
+                              _query(query, "config"))
+
+
+def _catalog(_query) -> dict:
+    return {"version": APP_VERSION, "catalog": CATALOG,
+            "defaults": Settings().to_dict()}
+
+
+def _scene(query) -> dict:
+    return _scene_of(query).summary()
+
+
+def _image(query):
+    scene = _scene_of(query)
+    if scene.image_path is None:
+        raise NotFound("this scene has no grayscale image")
+    return Raw(_background_png(scene.image_path), "image/png")
+
+
+def _preset_listing(query) -> dict:
+    return _presets({"scene": _query(query, "scene"),
+                     "image": _query(query, "image"),
+                     "extra": query.get("extra") or []})
+
+
+def _tune_grouping_status(_query) -> dict:
+    from . import grouping_tune
+
+    return grouping_tune.status()
+
+
+def _run(payload) -> dict:
+    with _lock:
+        return _engine.run(coerce(payload.get("settings")))
+
+
+def _render(payload) -> Raw:
+    png, metrics = _render_png(payload)
+    return Raw(png, "image/png", {"X-Resem-Metrics": json.dumps(metrics)})
+
+
+def _tune_grouping(payload) -> dict:
+    # NOT /api/tune: that fits the RENDER to a grayscale image. This adapts
+    # PLECTA's grouping parameters to a domain, runs for minutes, and is
+    # therefore a job the page polls.
+    from . import grouping_tune
+
+    return grouping_tune.start(
+        scenes=list(payload.get("scenes") or []),
+        out_path=str(payload.get("out") or ""),
+        # empty means "discover by convention" -- forcing names here would
+        # make every folder need renaming first
+        mask_name=str(payload.get("mask_name") or ""),
+        gt_name=str(payload.get("gt_name") or ""),
+        budget=int(payload.get("budget") or 300),
+        seed=int(payload.get("seed") or 0),
+        domain=str(payload.get("domain") or ""))
+
+
+def _delete_preset(payload) -> dict:
+    presets.delete(str(payload.get("path") or ""))
+    return {"ok": True}
+
+
+def _pick_path(payload) -> dict:
+    # one dialog at a time: two native modals fighting for focus is a hang
+    # waiting to happen
+    with _lock:
+        return _pick(str(payload.get("kind") or "scene"),
+                     str(payload.get("start") or ""))
+
+
+def _clear_cache(_payload) -> dict:
+    _engine.clear()
+    return {"ok": True}
+
+
+GET_ROUTES: Dict[str, Callable] = {
+    "/api/catalog": _catalog,
+    "/api/scene": _scene,
+    "/api/image": _image,
+    "/api/presets": _preset_listing,
+    "/api/tune-grouping-status": _tune_grouping_status,
+}
+
+POST_ROUTES: Dict[str, Callable] = {
+    "/api/run": _run,
+    "/api/export": _export,
+    "/api/render": _render,
+    "/api/tune": _tune,
+    "/api/tune-grouping": _tune_grouping,
+    "/api/presets/save": _save_preset,
+    "/api/presets/delete": _delete_preset,
+    "/api/pick": _pick_path,
+    "/api/clear-cache": _clear_cache,
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"PLECTA_APP/{APP_VERSION}"
 
@@ -249,17 +375,28 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- plumbing ----------------------------------------------------------
 
-    def _send(self, status: int, body: bytes, content_type: str) -> None:
+    def _send(self, status: int, body: bytes, content_type: str,
+              headers: Dict[str, str] | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
     def _json(self, payload: Any, status: int = 200) -> None:
         self._send(status, json.dumps(payload).encode("utf-8"),
                    "application/json; charset=utf-8")
+
+    def _answer(self, handler: Callable, argument: Any) -> None:
+        """Run one route and send whatever shape it returned."""
+        answer = handler(argument)
+        if isinstance(answer, Raw):
+            self._send(200, answer.body, answer.content_type, answer.headers)
+        else:
+            self._json(answer)
 
     def _read_json(self) -> Dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
@@ -280,102 +417,33 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:                   # noqa: N802
         parsed = urlparse(self.path)
-        query = parse_qs(parsed.query)
+        handler = GET_ROUTES.get(parsed.path)
+        if handler is None:
+            self._static(parsed.path)
+            return
         try:
-            if parsed.path == "/api/catalog":
-                self._json({"version": APP_VERSION,
-                            "catalog": CATALOG,
-                            "defaults": Settings().to_dict()})
-            elif parsed.path == "/api/scene":
-                scene = _engine.load_scene((query.get("path") or [""])[0],
-                                           (query.get("image") or [""])[0],
-                                           (query.get("config") or [""])[0])
-                self._json(scene.summary())
-            elif parsed.path == "/api/image":
-                scene = _engine.load_scene((query.get("path") or [""])[0],
-                                           (query.get("image") or [""])[0],
-                                           (query.get("config") or [""])[0])
-                if scene.image_path is None:
-                    self._json({"error": "this scene has no grayscale image"}, 404)
-                    return
-                self._send(200, _background_png(scene.image_path), "image/png")
-            elif parsed.path == "/api/presets":
-                self._json(_presets({
-                    "scene": (query.get("scene") or [""])[0],
-                    "image": (query.get("image") or [""])[0],
-                    "extra": query.get("extra") or []}))
-            elif parsed.path == "/api/tune-grouping-status":
-                from . import grouping_tune
-
-                self._json(grouping_tune.status())
-            else:
-                self._static(parsed.path)
+            self._answer(handler, parse_qs(parsed.query))
+        except NotFound as exc:                 # asked for, but not there
+            self._json({"error": str(exc)}, 404)
         except Exception as exc:                # surfaced, never swallowed
-            self._json({"error": str(exc),
-                        "trace": traceback.format_exc()}, 400)
+            self._json({"error": str(exc), "trace": traceback.format_exc()}, 400)
 
     def do_POST(self) -> None:                  # noqa: N802
         parsed = urlparse(self.path)
+        handler = POST_ROUTES.get(parsed.path)
+        if handler is None:
+            # a running server that predates a new endpoint is the usual cause
+            # here, and the message should say so rather than leave the user
+            # checking their own typing
+            self._json({"error": f"unknown endpoint {parsed.path} — this server "
+                                 f"is PLECTA_APP {APP_VERSION}; if the page "
+                                 "expects it, restart the app so it picks up "
+                                 "the current code"}, 404)
+            return
         try:
-            payload = self._read_json()
-            if parsed.path == "/api/run":
-                settings = coerce(payload.get("settings"))
-                with _lock:
-                    self._json(_engine.run(settings))
-            elif parsed.path == "/api/export":
-                self._json(_export(payload))
-            elif parsed.path == "/api/render":
-                png, metrics = _render_png(payload)
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(png)))
-                self.send_header("X-Resem-Metrics", json.dumps(metrics))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(png)
-            elif parsed.path == "/api/tune":
-                self._json(_tune(payload))
-            elif parsed.path == "/api/tune-grouping":
-                # NOT /api/tune: that fits the RENDER to a grayscale image.
-                # This adapts PLECTA's grouping parameters to a domain, runs
-                # for minutes, and is therefore a job the page polls.
-                from . import grouping_tune
-
-                self._json(grouping_tune.start(
-                    scenes=list(payload.get("scenes") or []),
-                    out_path=str(payload.get("out") or ""),
-                    # empty means "discover by convention" -- forcing names
-                    # here would make every folder need renaming first
-                    mask_name=str(payload.get("mask_name") or ""),
-                    gt_name=str(payload.get("gt_name") or ""),
-                    budget=int(payload.get("budget") or 300),
-                    seed=int(payload.get("seed") or 0),
-                    domain=str(payload.get("domain") or "")))
-            elif parsed.path == "/api/presets/save":
-                self._json(_save_preset(payload))
-            elif parsed.path == "/api/presets/delete":
-                presets.delete(str(payload.get("path") or ""))
-                self._json({"ok": True})
-            elif parsed.path == "/api/pick":
-                # one dialog at a time: two native modals fighting for focus is
-                # a hang waiting to happen
-                with _lock:
-                    self._json(_pick(str(payload.get("kind") or "scene"),
-                                     str(payload.get("start") or "")))
-            elif parsed.path == "/api/clear-cache":
-                _engine.clear()
-                self._json({"ok": True})
-            else:
-                # a running server that predates a new endpoint is the usual
-                # cause here, and the message should say so rather than leave
-                # the user checking their own typing
-                self._json({"error": f"unknown endpoint {parsed.path} — this "
-                                     f"server is PLECTA_APP {APP_VERSION}; if "
-                                     "the page expects it, restart the app so "
-                                     "it picks up the current code"}, 404)
+            self._answer(handler, self._read_json())
         except Exception as exc:
-            self._json({"error": str(exc),
-                        "trace": traceback.format_exc()}, 400)
+            self._json({"error": str(exc), "trace": traceback.format_exc()}, 400)
 
 
 def serve(host: str = "127.0.0.1", port: int = 8770, open_browser: bool = True) -> None:
