@@ -1,41 +1,20 @@
-"""The file formats the app writes.
+"""The two file formats PLECTA has no reason to know about.
 
-The 3-D geometry itself -- the swept tube, and the PLY and OBJ writers -- is
-PLECTA's, imported rather than repeated: a mesh exported from the app and one
-exported by `python -m plecta.depth --tubes` are then the same mesh by
-construction.
+The swept tube and the PLY and OBJ writers are PLECTA's, so `server.py` calls
+`depth.scene_tubes`, `depth.write_ply` and `depth.write_obj` directly: a mesh
+exported from the app and one exported by `python -m plecta.depth --tubes` are
+the same mesh by construction, and a wrapper that only forwarded its arguments
+made that harder to see, not easier.
 
-What is here is the two formats PLECTA has no reason to know about: a CSV of
-the 3-D centrelines that carries the app's physical units alongside the pixel
-columns, and the full result document the UI and the exports share.
+What is here is the app's own two: a CSV of the 3-D centrelines carrying its
+physical units alongside the pixel columns, and the full result document the
+UI and the exports share.
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
 from typing import Dict
-
-import numpy as np
-
-from . import depth as D
-
-
-def scene_tubes(centrelines: Dict[int, np.ndarray], z: Dict[int, float],
-                radii: Dict[int, float], n_theta: int = 12) -> Dict[int, tuple]:
-    """One swept mesh per instance, from PLECTA (which densifies at its own step)."""
-    return D.scene_tubes(centrelines, z, radii, n_theta=n_theta)
-
-
-def export_ply(path: Path, meshes: Dict[int, tuple]) -> Path:
-    """ASCII PLY of every tube, vertex-coloured by instance."""
-    D.write_ply(path, meshes)
-    return path
-
-
-def export_obj(path: Path, meshes: Dict[int, tuple]) -> Path:
-    """Wavefront OBJ, one named object per instance."""
-    D.write_obj(path, meshes)
-    return path
 
 
 def export_centerlines_csv(path: Path, result: dict) -> Path:

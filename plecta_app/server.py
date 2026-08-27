@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 from . import presets
 from . import render_sem
 from . import scene as scene_io
+from . import depth as D
 from . import tubes
 from .pipeline import Engine, tube_inputs
 from .settings import CATALOG, Settings, coerce
@@ -234,16 +235,20 @@ def _export(payload: Dict[str, Any]) -> dict:
     meshes = None
     if {"ply", "obj"} & set(formats):
         centrelines, z, radii = tube_inputs(result)
-        meshes = tubes.scene_tubes(centrelines, z, radii, n_theta=n_theta)
+        meshes = D.scene_tubes(centrelines, z, radii, n_theta=n_theta)
     for fmt in formats:
         if fmt == "json":
             written.append(tubes.export_result_json(out_dir / f"{stem}_depth.json", result))
         elif fmt == "csv":
             written.append(tubes.export_centerlines_csv(out_dir / f"{stem}_centerlines3d.csv", result))
         elif fmt == "ply" and meshes is not None:
-            written.append(tubes.export_ply(out_dir / f"{stem}_tubes.ply", meshes))
+            target = out_dir / f"{stem}_tubes.ply"
+            D.write_ply(target, meshes)         # PLECTA's writer, so the mesh
+            written.append(target)              # matches its own --tubes export
         elif fmt == "obj" and meshes is not None:
-            written.append(tubes.export_obj(out_dir / f"{stem}_tubes.obj", meshes))
+            target = out_dir / f"{stem}_tubes.obj"
+            D.write_obj(target, meshes)
+            written.append(target)
         elif fmt == "sem":
             png, metrics = _render_png(payload)
             target = out_dir / f"{stem}_resem.png"
