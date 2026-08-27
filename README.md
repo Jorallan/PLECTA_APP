@@ -31,7 +31,7 @@ python -m venv .venv
 
 .\.venv\Scripts\python.exe run.py                                # http://127.0.0.1:8770
 .\.venv\Scripts\python.exe run.py --scene "C:\path\to\scene"     # headless report
-.\.venv\Scripts\python.exe -m unittest discover -s tests -t .      # 112 tests, ~6 s
+.\.venv\Scripts\python.exe -m unittest discover -s tests -t .      # 112 tests, ~5 s
 ```
 
 `Start PLECTA App.bat` finds a Python and starts the same thing. If the one it
@@ -60,9 +60,9 @@ one the geometry still solves, every crossing abstains, and the report says so.
 
 Binary-mask grouping is PLECTA's own code, unmodified, from an install or a
 checkout. Set `PLECTA_SOURCE`, or clone PLECTA beside this repository — the app
-looks for a sibling `stubmatch/` or `PLECTA/` folder. It needs `networkx` and
-`scikit-image` (both in `requirements.txt`); every other input format works
-without them.
+looks for a sibling `stubmatch/`, `PLECTA/` or `plecta/` folder. It needs
+`networkx` and `scikit-image` (both in `requirements.txt`); every other input
+format works without them.
 
 ## Parameters
 
@@ -133,7 +133,9 @@ touches the reconstruction.
   `5` toggles orthographic, `R` resets. Motion is damped, and the view re-fits
   on a pane resize until you take the camera. Colour by stack level, K layer,
   height, instance, or **greyscale** — a lit material with a specular sheen and
-  a height cue, so a filament buried under others sits in shadow.
+  a height cue, so a filament buried under others sits in shadow. The level and
+  height ramps rise in brightness the whole way up, so "higher is brighter"
+  holds whether or not the reader separates the hues.
 * **re-rendered SEM** — the reconstruction observed the way the microscope
   observed the sample, for side-by-side comparison with the input. Pan and zoom
   are linked to the projection pane, and Pearson r / RMSE / MAE against the
@@ -149,10 +151,10 @@ What the pointer picks follows what is drawn, and the bar above the projection
 says which of the two is live. Picking something invisible would be a trap, and
 picking both at once an ambiguity.
 
-* **crossings** on — hovering reads crossings, as it always has. The two rods of
-  the one under the pointer are now drawn in the two colours their numbers are
-  printed in, so *rod 100 is on top of rod 150* can be read off the picture
-  instead of counted out.
+* **crossings** on — hovering reads crossings. The two rods of the one under
+  the pointer are drawn in the two colours their numbers are printed in, so
+  *rod 100 is on top of rod 150* is read off the picture rather than counted
+  out.
 * **crossings** and **grazing** off, **instances** on — hovering reads whole
   filaments. One lights up and the rest step back, and the panel reports its
   skeleton length, end-to-end distance and tortuosity, its measured width beside
@@ -163,28 +165,30 @@ Both work in the depth view as well as the projection — in 3-D the filament
 nearest the camera wins, which is the one you can see — and a pick in either
 view lights up in the other. Clicking pins, clicking again or `Esc` releases.
 
-The **levels** bar highlights or isolates a range of stack levels in both 2-D
-and 3-D at once. Two depth counts are reported: `K decided` is PLECTA's layer
-count from evidence-decided relations only, and `stack levels` is the depth the
-solved film actually has.
+The **levels** bar highlights or isolates a range of stack levels in both views
+at once.
 
-They differ whenever crossings abstain, and the gap is why both are shown. Strip
-the grayscale off the reference scene and all 414 of its crossings abstain, so K
-falls to 1 — while the film solved from the same geometry is still 5 levels and
-85.9 px thick, because two rods that overlap in projection must clear each other
-whether or not the image could say which was on top. **K = 1 means the evidence
-forces one layer, never that the film is flat.**
-
-How deep that stack comes out is set by `Stacking of undecided pairs`, which
-places exactly the pairs K ignores: on that same grayscale-free scene, 5 levels
-under `compact` and 20 under `id_based` (measured 2026-08-24, grazing cleared).
+Two depth counts are reported because they answer different questions.
+`K decided` is PLECTA's layer count from evidence-decided relations only;
+`stack levels` is the depth the solved film actually has. Strip the grayscale
+off the reference scene and all 414 crossings abstain, so K falls to 1 — while
+the same geometry still solves to 5 levels and 85.9 px, because two rods that
+overlap in projection must clear each other whether or not the image could say
+which was on top. **K = 1 means the evidence forces one layer, never that the
+film is flat.** How deep the stack comes out is then set by `Stacking of
+undecided pairs`, which places exactly the pairs K ignores: on that same
+grayscale-free scene, 5 levels under `compact` against 20 under `id_based`
+(measured 2026-08-24, grazing cleared).
 
 ## The control panel
 
-Every section folds away from its heading (the state persists), parameter help
-appears on hover rather than taking up permanent room, and **Reconstruct** stays
-pinned at the top. Tick **auto** beside it to re-run when a control settles —
-sliders re-run on release, not while dragging.
+Every section folds away from its heading — by click or by Enter, and the state
+persists. Parameter help appears on hover or focus rather than taking up
+permanent room, the two optional Scene paths sit behind **2 optional** so the
+common case is what you see first, and **Reconstruct** stays pinned at the top
+with a progress bar under it while the server is working. Tick **auto** beside
+it to re-run when a control settles — sliders re-run on release, not while
+dragging.
 
 ## Output
 
@@ -200,19 +204,33 @@ The `Export` panel writes any of:
 ## Layout
 
 ```text
-run.py                  entry point
+run.py                  entry point; finds an interpreter that works
 plecta_app/
-  depth.py              the physics: crossings, evidence, order, layers, z
+  depth.py              adapter over PLECTA's physics, and where PLECTA is found
   scene.py              every input format, and what it decided
   centerlines.py        thinning, longest path and width, for raster inputs
-  render_sem.py         the forward model: reconstruction -> SEM-like image
-  pipeline.py           staged, cached engine
+  units.py              pixel size: where it is read from, how lengths are shown
+  pipeline.py           the six cached stages, and the result document
   settings.py           every parameter, in one place; generates the UI
+  reference.py          what every reported number means; feeds the generator
+  render_sem.py         the forward model: reconstruction -> SEM-like image
+  tubes.py              the CSV and JSON writers (PLY and OBJ are PLECTA's)
   presets.py            named parameter sets, saved inside the dataset folder
-  tubes.py              swept tubes, PLY / OBJ / CSV / JSON writers
+  grouping_tune.py      PLECTA's grouping tuner, as a polled background job
   server.py             loopback HTTP API, native file dialogs, static hosting
-web/                    vanilla ES modules, no build step
-tests/                  unittest suite, incl. parity against real PLECTA
+web/                    vanilla ES modules, no build step, no framework
+  core.js               the page, the state, the API
+  app.js                scene -> run -> report -> export, and all the wiring
+  controls.js           the parameter panel, generated from the catalog
+  views.js              the three panes and the shared pan/zoom
+  view2d.js             projection: canvas 2-D
+  view3d.js             depth: WebGL2 tubes
+  inspector.js          what the pointer picks, and the panel explaining it
+  presets.js            the parameter-set panel
+  grouping.js           the grouping-tune panel
+  palette.js            one colour vocabulary for both views
+  units.js              how a pixel length is written down
+tests/                  unittest suite, incl. the PLECTA interface contract
 ```
 
 ## Reference numbers
@@ -220,17 +238,22 @@ tests/                  unittest suite, incl. parity against real PLECTA
 `B58-B3-S2_100_Electron_TLD_Custom_1.66_um__manual` (307 instances, 28 842
 centreline points, 1536×1024):
 
-Measured 2026-08-23 with `Clear grazing overlaps too` **on** and
-`Stacking of undecided pairs` = `compact` (the default), under PLECTA's shipped
-`noise_floored` evidence rule at `abstain_score = 0.40`:
+Measured 2026-08-23 and re-checked 2026-08-27, with `Clear grazing overlaps
+too` **on** and `Stacking of undecided pairs` = `compact` (the default), under
+PLECTA's shipped `noise_floored` evidence rule at `abstain_score = 0.40`. Every
+count is unchanged; the timings are this machine's:
 
 ```
 414 crossings, 307 decided, 107 abstained, 57 flipped, 5 raw cycles
 88 components (87 solved exactly), 445 grazing overlaps cleared
 K = 6 layers, 10 stack levels, film thickness 142.8 px, 0 interpenetrating
-0.47 s total (0.15 s on a re-run with a changed threshold — the image is
+0.54 s total (0.02 s on a re-run with a changed threshold — the image is
 not re-measured, only the decision is re-made)
 ```
 
-`tests/test_pipeline.py::TestReferenceNumbers` pins all of these, and its
-docstring records what moved and why.
+At the **defaults** — grazing overlaps left free, which is PLECTA's own
+constraint set — the same scene gives 7 stack levels, 112.2 px and 165
+interpenetrating pairs, which the gate reports rather than repairs.
+
+`tests/test_pipeline.py::TestReferenceNumbers` pins the cleared-grazing row, and
+its docstring records what moved and why.
