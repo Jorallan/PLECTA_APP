@@ -7,6 +7,17 @@
 import { colourFor, css, focusOf, pairColour } from "./palette.js";
 import { perPixel, unitLabel } from "./units.js";
 
+/** Canvas text in the same scale as the rest of the page.
+ *
+ *  `ctx.font` takes no rem, so the root size is read and multiplied -- without
+ *  this the scale bar and the empty message would be the only text in the app
+ *  that ignores the browser's own text-size setting.
+ */
+function canvasFont(step, family = "'Segoe UI', system-ui, sans-serif") {
+  const root = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return `${(root * step).toFixed(1)}px ${family}`;
+}
+
 /** Distance from a point to a polyline, in world units. Squared throughout
  *  except for the one root at the end -- this runs once per instance per
  *  pointer move, so the root that is not taken is the one that matters. */
@@ -234,6 +245,7 @@ export class ProjectionView {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = "#0b0e13";
     ctx.fillRect(0, 0, box.width, box.height);
+    if (!this.result && !this.image) { this._drawEmpty(ctx, box); return; }
     ctx.save();
     ctx.translate(this.view.x, this.view.y);
     ctx.scale(this.view.scale, this.view.scale);
@@ -327,6 +339,26 @@ export class ProjectionView {
     this._drawScaleBar(ctx, box);
   }
 
+  /** What an empty pane says. Before this it said nothing at all, and the
+   *  panes are most of the window -- so the first thing a new user saw was two
+   *  black rectangles and one line of muted text in the far corner.
+   *
+   *  `emptyText` is set by whoever owns the pane, because "pick a scene" and
+   *  "run a reconstruction" are different situations. */
+  _drawEmpty(ctx, box) {
+    const [title, hint] = this.emptyText
+      || ["no scene loaded", "choose your instances under Scene, then Reconstruct"];
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(139, 151, 168, 0.85)";
+    ctx.font = canvasFont(0.8125);
+    ctx.fillText(title, box.width / 2, box.height / 2 - 6);
+    ctx.fillStyle = "rgba(139, 151, 168, 0.55)";
+    ctx.font = canvasFont(0.6875);
+    ctx.fillText(hint, box.width / 2, box.height / 2 + 14);
+    ctx.restore();
+  }
+
   /** A scale bar in whatever unit the result is being shown in.
    *
    *  Drawn outside the world transform, so it stays the same size on screen,
@@ -346,7 +378,7 @@ export class ProjectionView {
     const x = 14;
     const y = box.height - 18;
     ctx.save();
-    ctx.font = "11px 'Cascadia Mono', Consolas, monospace";
+    ctx.font = canvasFont(0.6875, "'Cascadia Mono', Consolas, monospace");
     ctx.textBaseline = "bottom";
     const width = Math.max(pixels, ctx.measureText(label).width) + 16;
     ctx.fillStyle = "rgba(14, 17, 22, 0.72)";

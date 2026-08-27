@@ -23,6 +23,20 @@ export function setStatus(text, kind = "") {
   node.className = kind;
 }
 
+/** Show that the server is working, next to the button that started it.
+ *
+ * The status line is in the opposite corner from Reconstruct, and the longest
+ * jobs here run for seconds -- a mask grouped in 4.5 s, an appearance fit in
+ * 12.6 s -- which with a greyed-out button and one word in the far corner
+ * reads as a hang. Nested calls are counted so the first one to finish does
+ * not clear a bar the second still needs.
+ */
+let working = 0;
+export function setBusy(on) {
+  working = Math.max(0, working + (on ? 1 : -1));
+  $(".run-bar").classList.toggle("busy", working > 0);
+}
+
 export async function api(path, options) {
   const response = await fetch(path, options);
   const payload = response.headers.get("Content-Type")?.includes("json")

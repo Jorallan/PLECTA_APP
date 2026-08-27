@@ -23,7 +23,9 @@ value is exposed. Things that are NOT parameters, and why:
     layer budget to set, so there is no way to set an infeasible one.
 
 The UI is generated from CATALOG, so adding a field here is the only edit a new
-parameter needs.
+parameter needs. `"advanced": True` folds one away behind a disclosure in its
+group -- for a parameter that is real but rarely set, so the panel shows the
+common case first.
 """
 from __future__ import annotations
 
@@ -76,12 +78,13 @@ CATALOG: List[Dict[str, Any]] = [
              "one of those."},
     {"name": "image_path", "kind": "path", "group": "Scene",
      "label": "Grayscale image (optional)", "pickers": [["image", "Image…"]],
+     "advanced": True,
      "help": "Overrides the image found beside the instances — use it when "
              "a mask and its SEM live apart. It must be the same size as the "
              "instances, or evidence is switched off."},
     {"name": "grouping_config_path", "kind": "path", "group": "Scene",
      "label": "Tuned grouping config (optional)",
-     "pickers": [["config", "Config…"]],
+     "pickers": [["config", "Config…"]], "advanced": True,
      "help": "A configuration from `plecta-tune`, adapting PLECTA's grouping "
              "to your domain. Only affects inputs that are grouped here (a "
              "binary mask); instances that arrive already separated are "

@@ -34,7 +34,23 @@ function buildControls() {
       + `<span class="count">${entries.length}</span></h2>`;
     const body = document.createElement("div");
     body.className = "block-body";
-    for (const entry of entries) body.appendChild(buildField(entry));
+    for (const entry of entries) {
+      if (!entry.advanced) body.appendChild(buildField(entry));
+    }
+    // Parameters marked advanced are real but rarely set, and at the top of a
+    // 312 px sidebar the two optional Scene paths were taking as much room as
+    // the four that get used. <details> rather than a hand-rolled disclosure:
+    // it is keyboard operable and announced without any code.
+    const rare = entries.filter((entry) => entry.advanced);
+    if (rare.length) {
+      const fold = document.createElement("details");
+      fold.className = "advanced";
+      const summary = document.createElement("summary");
+      summary.textContent = `${rare.length} optional`;
+      fold.appendChild(summary);
+      for (const entry of rare) fold.appendChild(buildField(entry));
+      body.appendChild(fold);
+    }
     section.appendChild(body);
     wireCollapse(section);
     host.appendChild(section);

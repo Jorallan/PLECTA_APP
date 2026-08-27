@@ -566,9 +566,17 @@ export class DepthView {
         : grazing ? [0.94, 0.64, 0.37]
         : crossing.abstain ? [0.94, 0.64, 0.37]
         : [0.92, 0.95, 1.0];
-      tint.push(colour[0], colour[1], colour[2]);
+      // Unfocused markers are context, not the subject: on a real scene there
+      // are 400+ of them over 300 tubes and at the old weight they competed
+      // with the film they are drawn on. They stay pickable at this size --
+      // picking projects the same points -- and the projection pane is where
+      // crossings are meant to be read. Deliberately NOT a separate toggle:
+      // 3-D picking follows the same show-crossings flag, so switching them
+      // off here would silently stop hovering from finding anything.
+      const dim = !focus && !crossing.flipped ? 0.62 : 1.0;
+      tint.push(colour[0] * dim, colour[1] * dim, colour[2] * dim);
       size.push(focus === "picked" ? 20 : focus === "related" ? 15
-                : crossing.flipped ? 13 : 9);
+                : crossing.flipped ? 11 : 6);
     }
     this.marks = { count: points.length, points };
     gl.bindVertexArray(this.markVao);
@@ -856,6 +864,20 @@ export class DepthView {
     if (moving) this._frame = requestAnimationFrame((next) => this._tick(next));
   }
 
+  /** What an empty pane says. WebGL cannot lay out text, so the message is a
+   *  DOM node over the canvas -- which also means it reads to a screen reader,
+   *  where a message painted into a canvas would not. */
+  _setEmpty(text) {
+    let node = this.canvas.parentElement.querySelector(".pane-empty");
+    if (!text) { if (node) node.remove(); return; }
+    if (!node) {
+      node = document.createElement("div");
+      node.className = "pane-empty";
+      this.canvas.parentElement.appendChild(node);
+    }
+    node.innerHTML = `<b>${text[0]}</b><span>${text[1]}</span>`;
+  }
+
   /** Kept for callers that want an immediate paint (tests, first result). */
   draw() {
     if (!this.ready) return;
@@ -872,7 +894,12 @@ export class DepthView {
     }
     gl.clearColor(0.043, 0.055, 0.075, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!this.result || !this.counts.indices) return;
+    if (!this.result || !this.counts.indices) {
+      this._setEmpty(["nothing solved yet",
+                      "Reconstruct builds the film and it appears here"]);
+      return;
+    }
+    this._setEmpty(null);
 
     const { eye, forward } = this.camera.frame();
     const aspect = Math.max(0.2, rect.width / Math.max(1, rect.height));

@@ -7,10 +7,19 @@ const INSTANCE = [
   [248, 113, 113], [129, 140, 248], [45, 212, 191], [217, 119, 6],
 ];
 
-/** Bottom (cool) to top (warm): layer and height read the same way. */
+/** Bottom (cool) to top (warm): layer and height read the same way.
+ *
+ *  Monotone in luminance, which the previous ramp was not. That one ran up to
+ *  a bright yellow in the middle and back down to a dark red at the top, so
+ *  the BOTTOM and the TOP of the stack came out only 1.84:1 apart in contrast
+ *  -- the two extremes of a ten-level film looked equally bright, and under
+ *  deuteranopia the whole middle collapsed. This one rises the whole way:
+ *  5.5x from end to end, 5.7x simulated deuteranopic, and monotone in
+ *  both, so "higher is brighter" holds however the reader sees colour.
+ *  Worst step against the #0b0e13 canvas is 3.0:1. */
 const DEPTH = [
-  [58, 88, 140], [64, 132, 168], [78, 176, 168], [128, 200, 140],
-  [200, 208, 110], [240, 176, 84], [238, 122, 70], [226, 78, 82],
+  [62, 92, 162], [56, 126, 188], [64, 160, 190], [88, 190, 168],
+  [142, 210, 134], [198, 216, 104], [242, 208, 96], [255, 238, 158],
 ];
 
 /** The two rods of one crossing, told apart. The same pair colours the numbers

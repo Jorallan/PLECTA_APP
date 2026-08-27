@@ -5,7 +5,7 @@
  * listener is attached. The panels that hang off that sequence own themselves:
  * controls.js, presets.js, grouping.js, inspector.js, views.js.
  */
-import { $, state, setStatus, api, post, formatLength } from "./core.js";
+import { $, state, setStatus, setBusy, api, post, formatLength } from "./core.js";
 import { projection, depth, resem, applyPanes, applyLayerFocus,
          syncLayerBar } from "./views.js";
 import * as controls from "./controls.js";
@@ -20,6 +20,7 @@ async function loadScene() {
   const path = state.settings.scene_path;
   if (!path) return null;
   setStatus("loading instances…", "busy");
+  setBusy(true);
   try {
     const query = `path=${encodeURIComponent(path)}`
       + `&image=${encodeURIComponent(state.settings.image_path || "")}`;
@@ -48,6 +49,8 @@ async function loadScene() {
     $("#scene-info").textContent = "";
     setStatus(error.message, "error");
     return null;
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -95,6 +98,7 @@ async function run() {
   if (state.busy || !state.settings.scene_path) return;
   state.busy = true;
   $("#run").disabled = true;
+  setBusy(true);
   setStatus("reconstructing…", "busy");
   const started = performance.now();
   try {
@@ -119,6 +123,7 @@ async function run() {
   } finally {
     state.busy = false;
     $("#run").disabled = false;
+    setBusy(false);
   }
 }
 
@@ -173,6 +178,7 @@ async function tuneSem() {
   if (!state.result) { setStatus("run a reconstruction first", "error"); return; }
   const button = $("#sem-tune");
   button.disabled = true;
+  setBusy(true);
   setStatus("fitting the appearance model to the input…", "busy");
   try {
     const fit = await post("/api/tune", { settings: state.settings, render: renderParams() });
@@ -188,6 +194,7 @@ async function tuneSem() {
     setStatus(error.message, "error");
   } finally {
     button.disabled = false;
+    setBusy(false);
   }
 }
 
@@ -195,6 +202,7 @@ async function renderSem() {
   if (!state.result) { setStatus("run a reconstruction first", "error"); return; }
   const button = $("#sem-render");
   button.disabled = true;
+  setBusy(true);
   setStatus("re-rendering…", "busy");
   try {
     const response = await fetch("/api/render", {
@@ -220,6 +228,7 @@ async function renderSem() {
     setStatus(error.message, "error");
   } finally {
     button.disabled = false;
+    setBusy(false);
   }
 }
 
@@ -232,6 +241,7 @@ async function exportFiles() {
     return;
   }
   setStatus("writing…", "busy");
+  setBusy(true);
   try {
     const info = await post("/api/export", {
       settings: state.settings,
@@ -244,6 +254,8 @@ async function exportFiles() {
     setStatus("exported");
   } catch (error) {
     setStatus(error.message, "error");
+  } finally {
+    setBusy(false);
   }
 }
 

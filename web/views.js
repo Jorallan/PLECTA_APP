@@ -14,6 +14,10 @@ export const depth = new DepthView($("#canvas3d"));
 // so the two images are always shown at the same place and magnification
 export const resem = new ProjectionView($("#canvasSem"));
 resem.setOptions({ showInstances: false, showCrossings: false, showGrazing: false });
+projection.emptyText = ["no scene loaded",
+                       "choose your instances under Scene, then Reconstruct"];
+resem.emptyText = ["not re-rendered yet",
+                   "reconstruct, then press render in this pane"];
 
 let syncing = false;
 const link = (to) => (view) => {
