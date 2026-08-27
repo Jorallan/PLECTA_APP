@@ -21,10 +21,8 @@ from . import depth as D
 
 
 def scene_tubes(centrelines: Dict[int, np.ndarray], z: Dict[int, float],
-                radii: Dict[int, float], n_theta: int = 12,
-                step: float = 2.0) -> Dict[int, tuple]:
-    """One swept mesh per instance, from PLECTA."""
-    del step                     # PLECTA densifies at its own step
+                radii: Dict[int, float], n_theta: int = 12) -> Dict[int, tuple]:
+    """One swept mesh per instance, from PLECTA (which densifies at its own step)."""
     return D.scene_tubes(centrelines, z, radii, n_theta=n_theta)
 
 

@@ -251,30 +251,6 @@ footer .stat.warn b { color: var(--warn); }
 #status.error { color: var(--bad); }
 #status.busy { color: var(--accent); }
 
-dialog {
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  width: min(640px, 90vw);
-  padding: 0;
-}
-
-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
-dialog h3 { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
-dialog .browse-body { padding: 10px 14px; max-height: 56vh; overflow-y: auto; }
-dialog .browse-foot { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
-
-.browse-entry {
-  display: flex; align-items: center; gap: 8px;
-  padding: 5px 8px; border-radius: 5px; cursor: pointer;
-  font-family: var(--mono); font-size: 12px;
-}
-
-.browse-entry:hover { background: var(--panel-2); }
-.browse-entry .badge { color: var(--accent); font-size: 10px; letter-spacing: 0.06em; }
-.browse-path { font-family: var(--mono); font-size: 11px; color: var(--muted); word-break: break-all; padding-bottom: 8px; }
-
 .pane-metrics {
   position: absolute; bottom: 8px; left: 10px;
   font-family: var(--mono); font-size: 11px; color: var(--text);

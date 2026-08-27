@@ -151,7 +151,6 @@ CATALOG: List[Dict[str, Any]] = [
     {"name": "length_unit", "kind": "choice", "group": "Geometry",
      "label": "Show lengths in",
      "choices": [["px", "pixels"], ["nm", "nanometres"], ["um", "micrometres"]],
-     "visible_when": {},
      "help": "Needs a pixel size. Changes how numbers are written, never what "
              "they are."},
 ]

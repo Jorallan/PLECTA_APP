@@ -16,14 +16,14 @@ const depth = new DepthView($("#canvas3d"));
 const resem = new ProjectionView($("#canvasSem"));
 resem.setOptions({ showInstances: false, showCrossings: false, showGrazing: false });
 let syncing = false;
-const link = (from, to) => (view) => {
+const link = (to) => (view) => {
   if (syncing) return;
   syncing = true;
   to.syncView(view);
   syncing = false;
 };
-projection.onView = link(projection, resem);
-resem.onView = link(resem, projection);
+projection.onView = link(resem);
+resem.onView = link(projection);
 
 const NM_PER = { px: 1, nm: 1, um: 1000 };
 const UNIT_LABEL = { px: "px", nm: "nm", um: "\u00b5m" };

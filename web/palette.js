@@ -32,12 +32,12 @@ export const pairB = () => PAIR[1];
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function instanceColour(id) {
+function instanceColour(id) {
   return INSTANCE[(Math.abs(Number(id)) * 7 + Math.floor(Math.abs(Number(id)) / 10)) % INSTANCE.length];
 }
 
 /** Continuous ramp over the depth palette; `t` is clamped to [0, 1]. */
-export function depthColour(t) {
+function depthColour(t) {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 0));
   const scaled = clamped * (DEPTH.length - 1);
   const low = Math.floor(scaled);

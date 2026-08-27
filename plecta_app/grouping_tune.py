@@ -22,7 +22,7 @@ import io
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 _LOCK = threading.Lock()
 _JOB: Dict[str, Any] = {"state": "idle", "log": [], "result": None,

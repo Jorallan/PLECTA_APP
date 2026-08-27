@@ -13,8 +13,7 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Tuple
 
 import numpy as np
 
@@ -79,27 +78,24 @@ class Engine:
         return self._scene.get(
             stamp, lambda: scene_io.load(resolved, image_path or None))
 
-    def _densified(self, scene: scene_io.Scene, params: D.DepthParams
-                   ) -> Dict[int, np.ndarray]:
+    def _densified(self, scene: scene_io.Scene) -> Dict[int, np.ndarray]:
         # only the evidence sampler needs these; PLECTA densifies its own
         key = f"{scene.path}|dense"
         return self._dense.get(key, lambda: {
             i: D.densify(np.asarray(points))
             for i, points in scene.centrelines.items()})
 
-    def _crossing_geometry(self, scene: scene_io.Scene, dense, params
+    def _crossing_geometry(self, scene: scene_io.Scene, params
                            ) -> List[Tuple[int, int, float, float]]:
-        del dense                       # PLECTA densifies inside its own call
         key = f"{scene.path}|{params.merge_px}"
         return self._crossings.get(key, lambda: [
             (c.i, c.j, c.x, c.y)
             for c in D.identify_crossings(scene.centrelines, params)])
 
-    def _contact_geometry(self, scene: scene_io.Scene, dense, geometry, radii,
+    def _contact_geometry(self, scene: scene_io.Scene, geometry, radii,
                           params: D.DepthParams
                           ) -> List[Tuple[int, int, float, float, float]]:
         """Grazing pairs: projected stroke overlap with no centreline crossing."""
-        del dense                       # PLECTA densifies inside its own call
         radius_key = _radius_key(scene, radii)
         key = (f"{scene.path}|{params.merge_px}|{params.z_gap_px}|{radius_key}")
 
@@ -165,10 +161,10 @@ class Engine:
             settings.scene_path, settings.image_path,
             settings.grouping_config_path))
         ids = sorted(scene.centrelines)
-        dense = timed("densify", lambda: self._densified(scene, params))
+        dense = timed("densify", lambda: self._densified(scene))
         radii = resolve_radii(scene, settings)
         geometry = timed("crossings",
-                         lambda: self._crossing_geometry(scene, dense, params))
+                         lambda: self._crossing_geometry(scene, params))
         use_image = bool(settings.use_image_evidence) and scene.image_path is not None
         scores, probabilities, features = timed(
             "evidence",
@@ -177,7 +173,7 @@ class Engine:
 
         contact_geometry = timed(
             "contacts",
-            lambda: self._contact_geometry(scene, dense, geometry, radii, params))
+            lambda: self._contact_geometry(scene, geometry, radii, params))
 
         crossings = [D.Crossing(i=i, j=j, x=x, y=y)
                      for i, j, x, y in geometry]

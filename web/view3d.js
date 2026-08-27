@@ -286,7 +286,7 @@ export class DepthView {
     this.gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
     this.ready = Boolean(this.gl);
     this.result = null;
-    this.options = { colourMode: "level", zScale: 1, sides: 8, fog: true,
+    this.options = { colourMode: "level", zScale: 1, sides: 8,
                      layerMode: "all", layerRange: [0, 0],
                      showCrossings: true, showGrazing: false,
                      highlight: null, instance: null };
@@ -902,10 +902,9 @@ export class DepthView {
     gl.uniform1f(this.uniforms.zScale, this.options.zScale);
     gl.uniform3f(this.uniforms.eyeDirection, forward[0], forward[1], forward[2]);
     // depth cue: fade the far half of the film so the stack reads as a stack
-    const fogStart = this.options.fog && !this.camera.orthographic
-      ? distance : 0;
-    const fogEnd = this.options.fog && !this.camera.orthographic
-      ? distance + this.bounds.radius * 1.6 : 0;
+    // orthographic has no view depth to fade along, so it disables itself
+    const fogStart = this.camera.orthographic ? 0 : distance;
+    const fogEnd = this.camera.orthographic ? 0 : distance + this.bounds.radius * 1.6;
     gl.uniform2f(this.uniforms.fog, fogStart, fogEnd);
     gl.uniform2f(this.uniforms.layerRange, this.options.layerRange[0],
                  this.options.layerRange[1]);
