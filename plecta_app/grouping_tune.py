@@ -69,10 +69,9 @@ def start(scenes: List[str], out_path: str, mask_name: str = "",
 
     available, _source = _import_plecta()
     if not available:
-        raise RuntimeError(
-            "Tuning needs the PLECTA package. Install it (pip install <path to "
-            "the PLECTA repo>), set PLECTA_SOURCE to a checkout, or put one "
-            "beside this repository.")
+        from .depth import NOT_FOUND
+
+        raise RuntimeError("Tuning needs the PLECTA package. " + NOT_FOUND)
 
     from plecta.tune import discover_scene
 

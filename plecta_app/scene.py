@@ -23,8 +23,6 @@ geometry still solves and the report says so.
 from __future__ import annotations
 
 import json
-import os
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -32,6 +30,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from . import centerlines as cl
+from . import depth as D
 from . import units
 
 # Suffixes of derived rasters that are never the registered grayscale.
@@ -39,18 +38,6 @@ _DERIVED = ("_labels", "_blobs", "_overlay", "_instances_color", "_overlap",
             "_multilabel", "_mask", "_skeleton", "_pred", "_render")
 _IMAGE_SUFFIXES = (".tif", ".tiff", ".png", ".jpg", ".jpeg", ".bmp")
 _MASK_NAMES = ("mask_w1.png", "mask_w2.png", "mask.png")
-def _plecta_sources():
-    """Where a PLECTA checkout may live when the package is not pip-installed.
-
-    An explicit `PLECTA_SOURCE` wins; otherwise look for a checkout sitting
-    beside this repository, which is where it lands if the two are cloned into
-    the same folder. No absolute path is baked in, so this works on a machine
-    that is not the one it was written on.
-    """
-    yield os.environ.get("PLECTA_SOURCE")
-    beside = Path(__file__).resolve().parent.parent.parent
-    for name in ("stubmatch", "PLECTA", "plecta"):
-        yield beside / name
 
 
 @dataclass
@@ -236,21 +223,16 @@ def _import_plecta():
     """The PLECTA package, from an install or from a checkout on this machine.
 
     Grouping is PLECTA's and stays PLECTA's; this app only needs to be able to
-    reach it. `PLECTA_SOURCE` overrides where to look.
+    reach it. The search itself is `depth.plecta_checkouts`, shared with the
+    physics import -- the probe differs (`predict.py` rather than `depth.py`,
+    because grouping is the heavier import) but the places to look do not.
     """
     try:
         import plecta  # noqa: F401
         return True, None
     except ImportError:
         pass
-    for candidate in _plecta_sources():
-        if not candidate:
-            continue
-        source = Path(candidate)
-        if not (source / "plecta" / "predict.py").is_file():
-            continue
-        if str(source) not in sys.path:
-            sys.path.insert(0, str(source))
+    for source in D.plecta_checkouts("predict.py"):
         try:
             import plecta  # noqa: F401
             return True, source
@@ -264,10 +246,9 @@ def _load_mask(path: Path, mask: Optional[np.ndarray] = None) -> Scene:
     if not available:
         raise RuntimeError(
             "Grouping a binary mask into instances needs the PLECTA package. "
-            "Install it (pip install <path to the PLECTA repo>), set "
-            "PLECTA_SOURCE to a checkout, put one beside this repository, or "
-            "use an input whose instances are already separated (a multilabel "
-            "NPZ, a label image, or a centrelines JSON).")
+            + D.NOT_FOUND + " Or use an input whose instances are already "
+            "separated (a multilabel NPZ, a label image, or a centrelines "
+            "JSON).")
     from plecta.depth import centrelines_from_chains
     from plecta.graph import read_mask
     from plecta.predict import load_params, predict

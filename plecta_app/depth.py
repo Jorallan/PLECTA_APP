@@ -21,9 +21,46 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 
 import numpy as np
+
+
+def plecta_checkouts(probe: str) -> Iterator[Path]:
+    """Every checkout on this machine holding `plecta/<probe>`, best first.
+
+    Each is put on `sys.path` as it is yielded, so the caller can try the
+    import and move on to the next if it fails -- a folder can carry the file
+    and still not import, and the second candidate should get its turn.
+
+    Two callers with two probes: the physics needs `plecta/depth.py`, and
+    grouping a mask needs `plecta/predict.py`, which is a heavier import with
+    extra dependencies. Both look in the same three places, which is why the
+    search lives in one function.
+
+    An explicit PLECTA_SOURCE wins; otherwise a checkout sitting beside this
+    repository, which is where it lands if the two are cloned into the same
+    folder. No absolute path is baked in, so this works on a machine that is
+    not the one it was written on.
+    """
+    beside = Path(__file__).resolve().parents[2]
+    candidates = [os.environ.get("PLECTA_SOURCE")]
+    candidates += [beside / name for name in ("stubmatch", "PLECTA", "plecta")]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        source = Path(candidate)
+        if not (source / "plecta" / probe).is_file():
+            continue
+        if str(source) not in sys.path:
+            sys.path.insert(0, str(source))
+        yield source
+
+
+NOT_FOUND = (
+    "Install it (pip install <path to the PLECTA repo>), set PLECTA_SOURCE to "
+    "a checkout, or clone it beside this repository as 'stubmatch' or "
+    "'PLECTA'.")
 
 
 def _import_plecta_depth():
@@ -33,27 +70,14 @@ def _import_plecta_depth():
         return module
     except ImportError:
         pass
-    candidates = [os.environ.get("PLECTA_SOURCE")]
-    beside = Path(__file__).resolve().parent.parent.parent
-    candidates += [beside / name for name in ("stubmatch", "PLECTA", "plecta")]
-    for candidate in candidates:
-        if not candidate:
-            continue
-        source = Path(candidate)
-        if not (source / "plecta" / "depth.py").is_file():
-            continue
-        if str(source) not in sys.path:
-            sys.path.insert(0, str(source))
+    for _source in plecta_checkouts("depth.py"):
         try:
             from plecta import depth as module
             return module
         except ImportError:
             continue
-    raise ImportError(
-        "PLECTA App gets its depth physics from the PLECTA package, which was "
-        "not found. Install it (pip install <path to the PLECTA repo>), set "
-        "PLECTA_SOURCE to a checkout, or clone it beside this repository as "
-        "'stubmatch' or 'PLECTA'.")
+    raise ImportError("PLECTA App gets its depth physics from the PLECTA "
+                      "package, which was not found. " + NOT_FOUND)
 
 
 _plecta = _import_plecta_depth()
