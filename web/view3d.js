@@ -58,7 +58,7 @@ void main() {
     } else if (abs(a_instance - u_focusIds.y) < 0.5) {
       if (u_focusB.r >= 0.0) v_colour = u_focusB;
     } else {
-      v_colour = mix(a_colour, vec3(0.043, 0.055, 0.075), 0.82);
+      v_colour = mix(a_colour, vec3(0.051, 0.055, 0.059), 0.82);
     }
   }
   v_depth = clip.w;
@@ -115,11 +115,11 @@ void main() {
     // top of it just drains the picture
     float strength = mix(0.55, 0.18, u_realistic);
     float t = clamp((v_depth - u_fog.x) / (u_fog.y - u_fog.x), 0.0, 1.0);
-    shaded = mix(shaded, vec3(0.043, 0.055, 0.075), strength * t);
+    shaded = mix(shaded, vec3(0.051, 0.055, 0.059), strength * t);
   }
   // out-of-focus filaments stay as context: dimmed toward the background,
   // never removed, so the highlighted layers keep their surroundings
-  if (!focused) shaded = mix(shaded, vec3(0.043, 0.055, 0.075), 0.86);
+  if (!focused) shaded = mix(shaded, vec3(0.051, 0.055, 0.059), 0.86);
   outColour = vec4(shaded, 1.0);
 }`;
 
@@ -892,7 +892,7 @@ export class DepthView {
       this._buffer = { width, height };
       gl.viewport(0, 0, width, height);
     }
-    gl.clearColor(0.043, 0.055, 0.075, 1);
+    gl.clearColor(0.051, 0.055, 0.059, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!this.result || !this.counts.indices) {
       this._setEmpty(["nothing solved yet",

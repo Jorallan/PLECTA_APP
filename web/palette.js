@@ -16,7 +16,7 @@ const INSTANCE = [
  *  deuteranopia the whole middle collapsed. This one rises the whole way:
  *  5.5x from end to end, 5.7x simulated deuteranopic, and monotone in
  *  both, so "higher is brighter" holds however the reader sees colour.
- *  Worst step against the #0b0e13 canvas is 3.0:1. */
+ *  Worst step against the #0d0e0f canvas is 3.0:1. */
 const DEPTH = [
   [62, 92, 162], [56, 126, 188], [64, 160, 190], [88, 190, 168],
   [142, 210, 134], [198, 216, 104], [242, 208, 96], [255, 238, 158],

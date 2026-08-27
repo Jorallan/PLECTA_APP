@@ -243,7 +243,7 @@ export class ProjectionView {
     }
     const ctx = this.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#0b0e13";
+    ctx.fillStyle = "#0d0e0f";
     ctx.fillRect(0, 0, box.width, box.height);
     if (!this.result && !this.image) { this._drawEmpty(ctx, box); return; }
     ctx.save();
@@ -350,10 +350,10 @@ export class ProjectionView {
       || ["no scene loaded", "choose your instances under Scene, then Reconstruct"];
     ctx.save();
     ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(139, 151, 168, 0.85)";
+    ctx.fillStyle = "rgba(150, 154, 160, 0.9)";
     ctx.font = canvasFont(0.8125);
     ctx.fillText(title, box.width / 2, box.height / 2 - 6);
-    ctx.fillStyle = "rgba(139, 151, 168, 0.55)";
+    ctx.fillStyle = "rgba(150, 154, 160, 0.6)";
     ctx.font = canvasFont(0.6875);
     ctx.fillText(hint, box.width / 2, box.height / 2 + 14);
     ctx.restore();
@@ -381,10 +381,10 @@ export class ProjectionView {
     ctx.font = canvasFont(0.6875, "'Cascadia Mono', Consolas, monospace");
     ctx.textBaseline = "bottom";
     const width = Math.max(pixels, ctx.measureText(label).width) + 16;
-    ctx.fillStyle = "rgba(14, 17, 22, 0.72)";
+    ctx.fillStyle = "rgba(13, 14, 15, 0.78)";
     ctx.fillRect(x - 8, y - 22, width, 32);
-    ctx.strokeStyle = "rgba(240, 244, 250, 0.95)";
-    ctx.fillStyle = "rgba(240, 244, 250, 0.95)";
+    ctx.strokeStyle = "rgba(227, 229, 232, 0.95)";
+    ctx.fillStyle = "rgba(227, 229, 232, 0.95)";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(x, y);
