@@ -198,8 +198,8 @@ class Engine:
         constrained = crossings + (contacts if settings.clear_grazing_overlaps
                                    else [])
 
-        report = timed("order",
-                       lambda: D.resolve_global_order(ids, constrained, params))
+        order = timed("order",
+                      lambda: D.resolve_global_order(ids, constrained, params))
         # which instances took part in a contradiction, so a flipped crossing
         # can point at the relations that forced it
         cycle_of = D.raw_cycle_groups(ids, constrained)
@@ -213,130 +213,150 @@ class Engine:
         # the same 8 levels). So `compact` solves both arrangements and keeps
         # the thinner film: it is then never worse than `id_based`, on the number
         # that is actually reported.
-        report["undecided_order"] = settings.undecided_order
-        report["undecided_placement"] = "id_rank"
+        order["undecided_order"] = settings.undecided_order
+        order["undecided_placement"] = "id_rank"
         layers, n_layers = timed("layers",
                                  lambda: D.assign_layers(ids, constrained))
         if settings.undecided_order == "compact":
             coloured = timed("compact", lambda: D.compact_order(ids, constrained)[0])
             here = _thickness(ids, constrained, radii, layers, params,
-                              report["position"])
+                              order["position"])
             there = _thickness(ids, constrained, radii, layers, params, coloured)
             if there < here - 1e-9:
-                report["position"] = coloured
-                report["undecided_placement"] = "coloured"
+                order["position"] = coloured
+                order["undecided_placement"] = "coloured"
         levels, n_levels = timed(
             "levels",
             lambda: D.stack_levels(ids, constrained,
-                                   order_position=report.get("position")))
+                                   order_position=order.get("position")))
         z, z_status = timed(
             "metric_z",
             lambda: D.solve_metric_z(ids, constrained, radii, layers, params,
-                                     order_position=report.get("position")))
+                                     order_position=order.get("position")))
         # The gate always measures BOTH sets, whatever was constrained, so
         # turning the grazing option off reports the interpenetration it causes
         # instead of hiding it.
         violations = D.clearance_violations(crossings + contacts, z, radii, params)
 
-        n_abstained = sum(1 for c in crossings if c.abstain)
-        thickness = D.film_thickness(ids, z, radii, params)
+        return _document(scene=scene, settings=settings, params=params,
+                         ids=ids, radii=radii, crossings=crossings,
+                         contacts=contacts, order=order, cycle_of=cycle_of,
+                         layers=layers, n_layers=n_layers, levels=levels,
+                         n_levels=n_levels, z=z, z_status=z_status,
+                         violations=violations, use_image=use_image,
+                         timings=timings)
 
-        # A scale the user did not set falls back to whatever the scene knows;
-        # it is carried in the result so exports and the UI agree on it, and
-        # nothing above this line has read it.
-        by_hand = float(settings.pixel_size_nm) > 0
-        nm_per_px = (float(settings.pixel_size_nm) if by_hand
-                     else (scene.pixel_size.nm_per_px if scene.pixel_size else 0.0))
-        return {
-            "scene": scene.summary(),
-            "settings": settings.to_dict(),
-            "scale": {"nm_per_px": round(nm_per_px, 6),
-                      "source": ("set by hand" if by_hand
-                                 else (scene.pixel_size.source
-                                       if scene.pixel_size else None)),
-                      "measured": (True if by_hand
-                                   else bool(scene.pixel_size.measured
-                                             if scene.pixel_size else False)),
-                      "unit": settings.length_unit},
-            "assumptions": {
-                "planar_instances": "dz/ds = 0 (one constant z per instance)",
-                "cross_section": "circular, radius r_i",
-                "metric_z_prior": "compact stack: above-relations pulled to "
-                                  "touching, subject to non-interpenetration",
-                "evidence": _evidence_description(params, use_image),
-            },
-            "instances": [
-                {"id": int(i),
-                 "z": round(float(z.get(i, 0.0)), 4),
-                 "layer": int(layers.get(i, 0)),
-                 "level": int(levels.get(i, 0)),
-                 "radius": round(float(radii.get(i, params.default_radius_px)), 4),
-                 # the annotated/measured stroke width, kept beside the radius
-                 # the run actually used: with a fixed radius the two disagree,
-                 # and an inspector that shows only one cannot say which
-                 "width": (round(float(scene.widths[i]), 3)
-                           if i in scene.widths else None),
-                 "length": round(float(_polyline_length(scene.centrelines[i])), 2),
-                 "n_points": int(len(scene.centrelines[i])),
-                 "xy": np.round(scene.centrelines[i], 2).tolist()}
-                for i in ids
-            ],
-            "crossings": [
-                {"i": int(c.i), "j": int(c.j),
-                 "x": round(float(c.x), 2), "y": round(float(c.y), 2),
-                 # the score decides and weights; p_over is the monotone
-                 # relabelling the export schema still carries
-                 "score": (None if not np.isfinite(c.score)
-                           else round(float(c.score), 4)),
-                 "p_over": (None if not np.isfinite(c.p_over)
-                            else round(float(c.p_over), 4)),
-                 "abstain": bool(c.abstain),
-                 "over": (None if c.over < 0 else int(c.over)),
-                 "flipped": bool(c.flipped),
-                 "cycle": (cycle_of[c.i] if cycle_of.get(c.i) is not None
-                           and cycle_of.get(c.i) == cycle_of.get(c.j) else None),
-                 "kind": "crossing"}
-                for c in crossings
-            ] + [
-                {"i": int(c.i), "j": int(c.j),
-                 "x": round(float(c.x), 2), "y": round(float(c.y), 2),
-                 "score": None, "p_over": None, "abstain": True,
-                 "over": (None if c.over < 0 else int(c.over)),
-                 "flipped": False, "cycle": None, "kind": "grazing"}
-                for c in contacts
-            ],
-            "report": {
-                "n_instances": len(ids),
-                "n_crossings": len(crossings),
-                "n_abstained": int(n_abstained),
-                "n_decided": len(crossings) - int(n_abstained),
-                "n_grazing_overlaps": len(contacts),
-                "undecided_order": report.get("undecided_order"),
-                "undecided_placement": report.get("undecided_placement"),
-                "grazing_constrained": bool(settings.clear_grazing_overlaps),
-                "n_relations_flipped": int(report["n_relations_flipped"]),
-                "n_precedence_cycles_raw": int(report["n_precedence_cycles_raw"]),
-                "n_components": int(report["n_components"]),
-                "n_components_exact": int(report["n_components_exact"]),
-                "n_layers": int(n_layers),
-                "n_stack_levels": int(n_levels),
-                "film_thickness_px": round(thickness, 3),
-                "metric_z_status": z_status,
-                "clearance_violations": violations,
-                "image_evidence": use_image,
-                # Which rule and which sampling geometry produced these
-                # numbers, so a stored run says so itself rather than
-                # depending on the defaults of the day.
-                "scoring": params.scoring,
-                "abstain_threshold": round(D.decision_threshold(params), 6),
-                "core_mode": params.core_mode,
-                "core_px": float(params.core_px),
-                "timings_s": timings,
-                "total_s": round(sum(timings.values()), 4),
-                "physics": D.source(),
-                "notes": list(scene.notes),
-            },
-        }
+
+def _document(*, scene, settings, params, ids, radii, crossings, contacts,
+              order, cycle_of, layers, n_layers, levels, n_levels, z, z_status,
+              violations, use_image, timings) -> dict:
+    """The result the UI, the exports and the tests all read.
+
+    Assembly only: every number here was decided upstream, and nothing in this
+    function may compute geometry. It is separate from `run` because the two
+    are read for different reasons -- `run` to see the six stages in order,
+    this to see the shape of what comes out -- and because the schema is a
+    public surface that exports and saved documents depend on.
+    """
+    n_abstained = sum(1 for c in crossings if c.abstain)
+    thickness = D.film_thickness(ids, z, radii, params)
+
+    # A scale the user did not set falls back to whatever the scene knows;
+    # it is carried in the result so exports and the UI agree on it, and
+    # nothing above this line has read it.
+    by_hand = float(settings.pixel_size_nm) > 0
+    nm_per_px = (float(settings.pixel_size_nm) if by_hand
+                 else (scene.pixel_size.nm_per_px if scene.pixel_size else 0.0))
+    return {
+        "scene": scene.summary(),
+        "settings": settings.to_dict(),
+        "scale": {"nm_per_px": round(nm_per_px, 6),
+                  "source": ("set by hand" if by_hand
+                             else (scene.pixel_size.source
+                                   if scene.pixel_size else None)),
+                  "measured": (True if by_hand
+                               else bool(scene.pixel_size.measured
+                                         if scene.pixel_size else False)),
+                  "unit": settings.length_unit},
+        "assumptions": {
+            "planar_instances": "dz/ds = 0 (one constant z per instance)",
+            "cross_section": "circular, radius r_i",
+            "metric_z_prior": "compact stack: above-relations pulled to "
+                              "touching, subject to non-interpenetration",
+            "evidence": _evidence_description(params, use_image),
+        },
+        "instances": [
+            {"id": int(i),
+             "z": round(float(z.get(i, 0.0)), 4),
+             "layer": int(layers.get(i, 0)),
+             "level": int(levels.get(i, 0)),
+             "radius": round(float(radii.get(i, params.default_radius_px)), 4),
+             # the annotated/measured stroke width, kept beside the radius
+             # the run actually used: with a fixed radius the two disagree,
+             # and an inspector that shows only one cannot say which
+             "width": (round(float(scene.widths[i]), 3)
+                       if i in scene.widths else None),
+             "length": round(float(_polyline_length(scene.centrelines[i])), 2),
+             "n_points": int(len(scene.centrelines[i])),
+             "xy": np.round(scene.centrelines[i], 2).tolist()}
+            for i in ids
+        ],
+        "crossings": [
+            {"i": int(c.i), "j": int(c.j),
+             "x": round(float(c.x), 2), "y": round(float(c.y), 2),
+             # the score decides and weights; p_over is the monotone
+             # relabelling the export schema still carries
+             "score": (None if not np.isfinite(c.score)
+                       else round(float(c.score), 4)),
+             "p_over": (None if not np.isfinite(c.p_over)
+                        else round(float(c.p_over), 4)),
+             "abstain": bool(c.abstain),
+             "over": (None if c.over < 0 else int(c.over)),
+             "flipped": bool(c.flipped),
+             "cycle": (cycle_of[c.i] if cycle_of.get(c.i) is not None
+                       and cycle_of.get(c.i) == cycle_of.get(c.j) else None),
+             "kind": "crossing"}
+            for c in crossings
+        ] + [
+            {"i": int(c.i), "j": int(c.j),
+             "x": round(float(c.x), 2), "y": round(float(c.y), 2),
+             "score": None, "p_over": None, "abstain": True,
+             "over": (None if c.over < 0 else int(c.over)),
+             "flipped": False, "cycle": None, "kind": "grazing"}
+            for c in contacts
+        ],
+        "report": {
+            "n_instances": len(ids),
+            "n_crossings": len(crossings),
+            "n_abstained": int(n_abstained),
+            "n_decided": len(crossings) - int(n_abstained),
+            "n_grazing_overlaps": len(contacts),
+            "undecided_order": order.get("undecided_order"),
+            "undecided_placement": order.get("undecided_placement"),
+            "grazing_constrained": bool(settings.clear_grazing_overlaps),
+            "n_relations_flipped": int(order["n_relations_flipped"]),
+            "n_precedence_cycles_raw": int(order["n_precedence_cycles_raw"]),
+            "n_components": int(order["n_components"]),
+            "n_components_exact": int(order["n_components_exact"]),
+            "n_layers": int(n_layers),
+            "n_stack_levels": int(n_levels),
+            "film_thickness_px": round(thickness, 3),
+            "metric_z_status": z_status,
+            "clearance_violations": violations,
+            "image_evidence": use_image,
+            # Which rule and which sampling geometry produced these
+            # numbers, so a stored run says so itself rather than
+            # depending on the defaults of the day.
+            "scoring": params.scoring,
+            "abstain_threshold": round(D.decision_threshold(params), 6),
+            "core_mode": params.core_mode,
+            "core_px": float(params.core_px),
+            "timings_s": timings,
+            "total_s": round(sum(timings.values()), 4),
+            "physics": D.source(),
+            "notes": list(scene.notes),
+        },
+    }
 
 
 def _evidence_description(params: D.DepthParams, use_image: bool) -> str:
