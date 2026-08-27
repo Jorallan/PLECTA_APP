@@ -2,6 +2,7 @@
 import { ProjectionView } from "./view2d.js";
 import { DepthView } from "./view3d.js";
 import { css, pairColour } from "./palette.js";
+import { formatLength as writeLength } from "./units.js";
 
 const $ = (selector) => document.querySelector(selector);
 const state = { catalog: [], settings: {}, scene: null, result: null,
@@ -25,24 +26,8 @@ const link = (to) => (view) => {
 projection.onView = link(resem);
 resem.onView = link(projection);
 
-const NM_PER = { px: 1, nm: 1, um: 1000 };
-const UNIT_LABEL = { px: "px", nm: "nm", um: "\u00b5m" };
-
-/** Pixels are what the app solves in; this is presentation only. */
-function inUnit(px) {
-  const scale = state.result?.scale;
-  const unit = scale?.unit || "px";
-  if (unit === "px" || !scale?.nm_per_px) return { value: px, unit: "px" };
-  return { value: (px * scale.nm_per_px) / NM_PER[unit], unit };
-}
-
-/** Precision follows magnitude: "0.1 µm" throws away what "134.9 px" said. */
-function formatLength(px) {
-  const { value, unit } = inUnit(px);
-  const magnitude = Math.abs(value);
-  const digits = magnitude >= 100 ? 0 : magnitude >= 10 ? 1 : magnitude >= 1 ? 2 : 4;
-  return `${value.toFixed(digits)} ${UNIT_LABEL[unit]}`;
-}
+/** Pixels are what the app solves in; the unit is presentation only. */
+const formatLength = (px) => writeLength(px, state.result?.scale);
 
 function setStatus(text, kind = "") {
   const node = $("#status");

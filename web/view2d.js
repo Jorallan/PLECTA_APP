@@ -4,7 +4,8 @@
  * rebuild -- panning, zooming and toggling layers must not be able to change a
  * result.
  */
-import { colourFor, css, pairColour } from "./palette.js";
+import { colourFor, css, focusOf, pairColour } from "./palette.js";
+import { perPixel, unitLabel } from "./units.js";
 
 /** Distance from a point to a polyline, in world units. Squared throughout
  *  except for the one root at the end -- this runs once per instance per
@@ -108,20 +109,6 @@ export class ProjectionView {
       this._broadcast();
       this.invalidate();
     }, { passive: false });
-  }
-
-  /** "picked", "related" (same contradiction group, or a shared filament),
-   *  or "" -- the same rule the depth view uses, so the two agree. */
-  _focusOf(crossing) {
-    const focus = this.options.highlight;
-    if (!focus) return "";
-    if (crossing.i === focus.i && crossing.j === focus.j
-        && crossing.x === focus.x && crossing.y === focus.y) return "picked";
-    if (focus.cycle !== null && focus.cycle !== undefined
-        && crossing.cycle === focus.cycle) return "related";
-    if (crossing.i === focus.i || crossing.j === focus.i
-        || crossing.i === focus.j || crossing.j === focus.j) return "related";
-    return "";
   }
 
   /** The crossing nearest a screen point, or null. */
@@ -314,7 +301,7 @@ export class ProjectionView {
         const inRange = (v) => v !== undefined && v >= low && v <= high;
         if (!inRange(a) && !inRange(b)) continue;
       }
-      const state = this._focusOf(crossing);
+      const state = focusOf(crossing, focus);
       const scale = Math.max(0.2, this.view.scale);
       ctx.lineWidth = (state ? 2.2 : 1.4) / scale;
       // decided = white ring, abstained/grazing = amber, flipped = red halo,
@@ -347,10 +334,7 @@ export class ProjectionView {
    *  -- a bar labelled "200 nm" is useful, "173 nm" is not.
    */
   _drawScaleBar(ctx, box) {
-    const scale = this.options.scale;
-    const unit = scale?.unit || "px";
-    const perPx = unit === "px" || !scale?.nm_per_px
-      ? 1 : scale.nm_per_px / (unit === "um" ? 1000 : 1);
+    const { factor: perPx, unit } = perPixel(this.options.scale);
     const target = Math.min(220, box.width * 0.28) / this.view.scale * perPx;
     if (!Number.isFinite(target) || target <= 0) return;
     const magnitude = Math.pow(10, Math.floor(Math.log10(target)));

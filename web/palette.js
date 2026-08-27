@@ -1,4 +1,5 @@
-/** One colour vocabulary for both views, so a filament looks the same in each. */
+/** One colour vocabulary for both views, so a filament looks the same in each,
+ *  and the one rule both use to decide what a pick lights up. */
 
 const INSTANCE = [
   [77, 212, 192], [167, 139, 250], [251, 146, 60], [96, 165, 250],
@@ -18,6 +19,21 @@ const DEPTH = [
  *  nothing already meaningful here: gold is the picked crossing, violet its
  *  relations, amber abstention, red a flip. */
 const PAIR = [[86, 214, 255], [255, 122, 205]];
+
+/** How a crossing relates to the picked one: "picked", "related" (the same
+ *  contradiction group, or a shared filament) or "". Lives here, with the
+ *  colours it selects, because both views have to answer it the same way --
+ *  they used to answer it in two identical copies. */
+export function focusOf(crossing, focus) {
+  if (!focus) return "";
+  if (crossing.i === focus.i && crossing.j === focus.j
+      && crossing.x === focus.x && crossing.y === focus.y) return "picked";
+  if (focus.cycle !== null && focus.cycle !== undefined
+      && crossing.cycle === focus.cycle) return "related";
+  if (crossing.i === focus.i || crossing.j === focus.i
+      || crossing.i === focus.j || crossing.j === focus.j) return "related";
+  return "";
+}
 
 /** Which of the pair an instance takes in a crossing, or null if neither. */
 export function pairColour(crossing, id) {

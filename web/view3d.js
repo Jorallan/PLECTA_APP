@@ -20,7 +20,7 @@
  * Motion is damped: the camera tracks a target state each frame instead of
  * jumping to it, which is what "smooth" actually means here.
  */
-import { colourFor, pairA, pairB } from "./palette.js";
+import { colourFor, focusOf, pairA, pairB } from "./palette.js";
 
 const VERTEX = `#version 300 es
 precision highp float;
@@ -559,7 +559,7 @@ export class DepthView {
       const point = { x: crossing.x, y: -crossing.y, z: top, lift, crossing };
       points.push(point);
       at.push(crossing.x, -crossing.y, top);
-      const focus = this._focusOf(crossing);
+      const focus = focusOf(crossing, this.options.highlight);
       const colour = focus === "picked" ? [1.0, 0.95, 0.4]
         : focus === "related" ? [0.72, 0.55, 1.0]
         : crossing.flipped ? [0.94, 0.41, 0.37]
@@ -608,19 +608,6 @@ export class DepthView {
     gl.uniform2f(this.uniforms.focusIds, soloed ? solo : -1, -1);
     gl.uniform3f(this.uniforms.focusA, -1, -1, -1);
     gl.uniform3f(this.uniforms.focusB, -1, -1, -1);
-  }
-
-  /** "picked", "related" (same contradiction group) or "" for a crossing. */
-  _focusOf(crossing) {
-    const focus = this.options.highlight;
-    if (!focus) return "";
-    if (crossing.i === focus.i && crossing.j === focus.j
-        && crossing.x === focus.x && crossing.y === focus.y) return "picked";
-    if (focus.cycle !== null && focus.cycle !== undefined
-        && crossing.cycle === focus.cycle) return "related";
-    if (crossing.i === focus.i || crossing.j === focus.i
-        || crossing.i === focus.j || crossing.j === focus.j) return "related";
-    return "";
   }
 
   /** The crossing nearest a screen point, or null. Same projection the frame
