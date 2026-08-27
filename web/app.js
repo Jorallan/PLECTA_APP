@@ -139,8 +139,17 @@ function renderReport(result) {
     ["thickness", formatLength(r.film_thickness_px), ""],
     ["interpenetrating", violations, violations ? "bad" : ""],
   ];
+  // A stat that is only amber or only red says nothing to a reader who cannot
+  // separate the two, so the mark carries it in shape as well as in colour and
+  // the title says which is which.
+  const MARK = { warn: ["!", "worth a look"], bad: ["✗", "wrong: this should be empty"] };
   $("#report").innerHTML = stats
-    .map(([label, value, kind]) => `<span class="stat ${kind}">${label} <b>${value}</b></span>`)
+    .map(([label, value, kind]) => {
+      const [glyph, why] = MARK[kind] || ["", ""];
+      const mark = glyph ? `<i class="mark" aria-hidden="true">${glyph}</i>` : "";
+      return `<span class="stat ${kind}"${why ? ` title="${why}"` : ""}>`
+        + `${mark}${label} <b>${value}</b></span>`;
+    })
     .join("");
 }
 

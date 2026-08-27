@@ -148,10 +148,30 @@ export function wireCollapse(section) {
   const heading = section.querySelector("h2");
   if (!heading) return;
   section.dataset.collapseWired = "1";
-  heading.addEventListener("click", () => {
-    section.classList.toggle("collapsed");
+  // An <h2> that takes a click is invisible to the keyboard and to a screen
+  // reader unless it says what it is. Folding a panel is the main way this
+  // sidebar is kept short, so it cannot be mouse-only.
+  heading.tabIndex = 0;
+  heading.setAttribute("role", "button");
+  fold(section, section.classList.contains("collapsed"));
+  const toggle = () => {
+    fold(section, !section.classList.contains("collapsed"));
     rememberCollapse();
+  };
+  heading.addEventListener("click", toggle);
+  heading.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();               // Space would scroll the panel
+    toggle();
   });
+}
+
+/** Fold or unfold one panel, keeping what is announced in step with what is
+ *  drawn. Every path that changes the state goes through here. */
+function fold(section, folded) {
+  section.classList.toggle("collapsed", folded);
+  const heading = section.querySelector("h2");
+  if (heading) heading.setAttribute("aria-expanded", String(!folded));
 }
 
 /* Which panels are folded away is a per-user habit, so it outlives a reload. */
@@ -172,7 +192,7 @@ export function restoreCollapse() {
     folded = JSON.parse(localStorage.getItem(COLLAPSE_KEY) || "[]");
   } catch (error) { return; }
   for (const section of document.querySelectorAll("section.block[data-group]")) {
-    section.classList.toggle("collapsed", folded.includes(section.dataset.group));
+    fold(section, folded.includes(section.dataset.group));
   }
 }
 

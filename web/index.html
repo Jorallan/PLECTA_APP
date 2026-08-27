@@ -11,7 +11,7 @@
   <h1>PLECTA<span>&#9679;</span>APP</h1>
   <span class="subtitle">projected crossings &rarr; over/under &rarr; consistent order &rarr; layers &rarr; planar z</span>
   <span class="spacer"></span>
-  <span id="status">loading&hellip;</span>
+  <span id="status" role="status" aria-live="polite">loading&hellip;</span>
 </header>
 
 <main>
@@ -83,16 +83,16 @@
       </div>
     </section>
 
-    <section class="block">
-      <h2>Loaded</h2>
+    <section class="block" data-group="Loaded">
+      <h2><span class="chevron">&#9660;</span>Loaded</h2>
       <div class="block-body">
         <div class="help" id="scene-info">No instances loaded.</div>
         <div class="scene-note" id="scene-notes"></div>
       </div>
     </section>
 
-    <section class="block">
-      <h2>Export</h2>
+    <section class="block" data-group="Export">
+      <h2><span class="chevron">&#9660;</span>Export</h2>
       <div class="block-body">
         <div class="field">
           <label>Formats</label>

@@ -10,12 +10,14 @@ import { wireCollapse } from "./controls.js";
 import { savePreset, slugify } from "./presets.js";
 
 export function init() {
-  // this panel and Parameter sets are written into index.html rather than
-  // generated from CATALOG, so they need the fold behaviour attached
-  // explicitly; both carry a data-group, so restoreCollapse remembers them
-  // across a reload like the generated ones
-  wireCollapse(document.querySelector('section.block[data-group="Tune grouping"]'));
-  wireCollapse(document.querySelector('section.block[data-group="Parameter sets"]'));
+  // These four panels are written into index.html rather than generated from
+  // CATALOG, so they need the fold behaviour attached explicitly; each carries
+  // a data-group, so restoreCollapse remembers them across a reload like the
+  // generated ones. Loaded and Export were taking a pointer cursor without
+  // folding at all, which is an affordance that was not telling the truth.
+  for (const group of ["Parameter sets", "Tune grouping", "Loaded", "Export"]) {
+    wireCollapse(document.querySelector(`section.block[data-group="${group}"]`));
+  }
   $("#tune-add").addEventListener("click", addFolder);
   $("#tune-add-pair").addEventListener("click", addPair);
   $("#tune-clear").addEventListener("click", clearScenes);
