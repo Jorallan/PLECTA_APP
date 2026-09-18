@@ -399,9 +399,7 @@ def resolve_radii(scene: scene_io.Scene, settings: Settings,
                                        scene.centrelines, crossings, params)
         out = {}
         for i, rec in measured.items():
-            # "none": the fitted correction is synthetic-domain calibration and
-            # overstates a real SEM by about half again
-            d = D.width_to_diameter(rec["w_obs"], "none")
+            d = D.width_to_diameter(rec["w_obs"])
             if d is not None:
                 out[i] = max(0.5, d / 2.0)
         median = (float(np.median(list(out.values()))) if out else fallback)

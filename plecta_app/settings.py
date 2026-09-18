@@ -102,9 +102,8 @@ CATALOG: List[Dict[str, Any]] = [
              "longer affects the over/under evidence: the shipped rule samples "
              "a flat core and reads no radius. `Measured from the image` "
              "takes the FWHM of each perpendicular profile and needs the "
-             "greyscale; it applies no width calibration, because the one "
-             "PLECTA ships was fitted on synthetic microscopy and reads about "
-             "half again too wide on a real SEM field."},
+             "greyscale. The measured width is the diameter: PLECTA's fitted "
+             "width calibration was synthetic-domain and has been removed."},
     {"name": "ordering", "kind": "choice", "group": "Depth",
      "label": "Over/under solver",
      "choices": [["hybrid", "Hybrid — as PLECTA ships"],
