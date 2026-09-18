@@ -77,6 +77,10 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "How the heights were obtained. `compact_stack` is one bottom-up sweep — "
      "the lowest point of the feasible set; `no_edges` means nothing "
      "overlapped at all."),
+    ("ordering", "depth",
+     "Which over/under solver ran: `hybrid`, which re-orders a whole connected "
+     "component and can reverse a relation nothing contradicts, or `exact`, "
+     "which reverses only relations on a genuine contradiction cycle."),
     ("undecided_order", "depth",
      "Which rule was asked for when stacking pairs the evidence could not "
      "decide: `compact` or `id_based`."),

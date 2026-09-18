@@ -50,6 +50,7 @@ class Settings:
     contact_gap_px: float = 0.0
     clear_grazing_overlaps: bool = False
     undecided_order: str = "compact"
+    ordering: str = "hybrid"          # or "exact" -- see DepthParams.ordering
     pixel_size_nm: float = 0.0        # 0 = unknown; lengths stay in pixels
     length_unit: str = "px"
 
@@ -57,7 +58,8 @@ class Settings:
         return DepthParams(merge_px=float(self.crossing_merge_px),
                            abstain_score=float(self.abstain_score),
                            default_radius_px=float(self.fixed_radius_px),
-                           z_gap_px=float(self.contact_gap_px))
+                           z_gap_px=float(self.contact_gap_px),
+                           ordering=str(self.ordering))
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -98,6 +100,16 @@ CATALOG: List[Dict[str, Any]] = [
              "the grazing-overlap test and the exported tube geometry. It no "
              "longer affects the over/under evidence: the shipped rule samples "
              "a flat core and reads no radius."},
+    {"name": "ordering", "kind": "choice", "group": "Depth",
+     "label": "Over/under solver",
+     "choices": [["hybrid", "Hybrid — as PLECTA ships"],
+                 ["exact", "Exact — reverse only real contradictions"]],
+     "help": "Both maximise the evidence a consistent order can satisfy. "
+             "`hybrid` re-orders each connected component as a whole, so it can "
+             "reverse a relation nothing contradicts. `exact` orders the "
+             "strongly connected components, so only relations on a genuine "
+             "cycle are reversed: it keeps more evidence and builds a deeper, "
+             "thicker stack. Every published number used `hybrid`."},
     {"name": "fixed_radius_px", "kind": "number", "group": "Geometry",
      "label": "Radius (px)", "min": 0.5, "max": 40.0, "step": 0.5,
      "visible_when": {"radius_source": "fixed"},
