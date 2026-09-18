@@ -42,7 +42,7 @@ class Settings:
     scene_path: str = ""
     image_path: str = ""
     grouping_config_path: str = ""    # a `plecta-tune` config, applied to grouping
-    radius_source: str = "annotation_width"   # or "fixed"
+    radius_source: str = "annotation_width"   # or "sem_fwhm", "fixed"
     fixed_radius_px: float = 5.0
     crossing_merge_px: float = 8.0
     use_image_evidence: bool = True
@@ -95,11 +95,16 @@ CATALOG: List[Dict[str, Any]] = [
     {"name": "radius_source", "kind": "choice", "group": "Geometry",
      "label": "Filament radius",
      "choices": [["annotation_width", "Half the annotated width"],
+                 ["sem_fwhm", "Measured from the image (FWHM)"],
                  ["fixed", "One fixed radius"]],
      "help": "Radius sets the contact separation r_i + r_j used for metric z, "
              "the grazing-overlap test and the exported tube geometry. It no "
              "longer affects the over/under evidence: the shipped rule samples "
-             "a flat core and reads no radius."},
+             "a flat core and reads no radius. `Measured from the image` "
+             "takes the FWHM of each perpendicular profile and needs the "
+             "greyscale; it applies no width calibration, because the one "
+             "PLECTA ships was fitted on synthetic microscopy and reads about "
+             "half again too wide on a real SEM field."},
     {"name": "ordering", "kind": "choice", "group": "Depth",
      "label": "Over/under solver",
      "choices": [["hybrid", "Hybrid — as PLECTA ships"],

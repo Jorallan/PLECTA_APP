@@ -162,9 +162,10 @@ class Engine:
             settings.grouping_config_path))
         ids = sorted(scene.centrelines)
         dense = timed("densify", lambda: self._densified(scene))
-        radii = resolve_radii(scene, settings)
         geometry = timed("crossings",
                          lambda: self._crossing_geometry(scene, params))
+        radii = timed("radii",
+                      lambda: resolve_radii(scene, settings, geometry, params))
         use_image = bool(settings.use_image_evidence) and scene.image_path is not None
         scores, probabilities, features = timed(
             "evidence",
@@ -382,11 +383,29 @@ def _thickness(ids, crossings, radii, layers, params, position) -> float:
     return D.film_thickness(ids, z, radii, params)
 
 
-def resolve_radii(scene: scene_io.Scene, settings: Settings) -> Dict[int, float]:
-    """One radius per instance, from the annotation or from the fixed value."""
+def resolve_radii(scene: scene_io.Scene, settings: Settings,
+                  geometry=(), params=None) -> Dict[int, float]:
+    """One radius per instance: measured off the image, from the annotation,
+    or the fixed value."""
     fallback = float(settings.fixed_radius_px)
     if settings.radius_source == "fixed":
         return {i: fallback for i in scene.centrelines}
+    if settings.radius_source == "sem_fwhm":
+        if scene.image_path is None:
+            raise ValueError("Measured width needs the greyscale image: "
+                             "set it under Scene, or pick another radius.")
+        crossings = [D.Crossing(i=i, j=j, x=x, y=y) for i, j, x, y in geometry]
+        measured = D.measure_diameters(D.load_sem(scene.image_path),
+                                       scene.centrelines, crossings, params)
+        out = {}
+        for i, rec in measured.items():
+            # "none": the fitted correction is synthetic-domain calibration and
+            # overstates a real SEM by about half again
+            d = D.width_to_diameter(rec["w_obs"], "none")
+            if d is not None:
+                out[i] = max(0.5, d / 2.0)
+        median = (float(np.median(list(out.values()))) if out else fallback)
+        return {i: out.get(i, median) for i in scene.centrelines}
     return {i: (max(0.5, float(scene.widths[i]) / 2.0) if i in scene.widths
                 else fallback)
             for i in scene.centrelines}

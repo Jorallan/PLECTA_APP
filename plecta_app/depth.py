@@ -105,6 +105,9 @@ solve_metric_z = _plecta.solve_metric_z
 clearance_violations = _plecta.clearance_violations
 film_thickness = _plecta.film_thickness
 gradient_magnitude = _plecta.gradient_magnitude
+# width measured off the greyscale, for radius_source = "sem_fwhm"
+from plecta.image.measurement import (load_sem, measure_diameters,   # noqa: E402
+                                      width_to_diameter)
 tube_mesh = _plecta.tube_mesh
 scene_tubes = _plecta.scene_tubes
 write_ply = _plecta.export_ply
@@ -118,6 +121,7 @@ __all__ = [
     "raw_cycle_groups", "solve_metric_z", "clearance_violations",
     "film_thickness", "gradient_magnitude", "tube_mesh", "scene_tubes",
     "write_ply", "write_obj", "score_crossings", "source",
+    "load_sem", "measure_diameters", "width_to_diameter",
 ]
 
 
