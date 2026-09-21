@@ -52,7 +52,7 @@ class Settings:
     undecided_order: str = "compact"
     ordering: str = "hybrid"          # or "exact" -- see DepthParams.ordering
     height_model: str = "compact_stack"   # or "bending"
-    bend_rho: float = 0.0                 # 0 uses the (10,10) bundle value
+    bend_rho: float = 8.09                # (10,10) bundle value; see bending.py
     pixel_size_nm: float = 0.0        # 0 = unknown; lengths stay in pixels
     length_unit: str = "px"
 
@@ -135,10 +135,11 @@ CATALOG: List[Dict[str, Any]] = [
      "help": "How many filament DIAMETERS of length a filament needs in order "
              "to rise by one diameter. Small is floppy and weaves tightly; "
              "large is stiff and must stay flat over long runs; very large is "
-             "the flat model again. 0 uses what the bundle itself gives: "
-             "rho^4 = 18 EI / (w_a d^2), and for a rope of (10,10) tubes free "
-             "to shear the diameter cancels, leaving rho about 8.1 whatever "
-             "the bundle is."},
+             "the flat model again. The default 8.09 is what the bundle "
+             "itself gives: rho^4 = 18 EI / (w_a d^2), and for a rope of "
+             "(10,10) tubes free to shear the tube count grows as d^2 and "
+             "cancels the d^2, so rho does not depend on the bundle diameter "
+             "at all -- 8.06 at 10 nm, 8.09 at 13.4, 8.12 at 20."},
     {"name": "fixed_radius_px", "kind": "number", "group": "Geometry",
      "label": "Radius (px)", "min": 0.5, "max": 40.0, "step": 0.5,
      "visible_when": {"radius_source": "fixed"},
