@@ -230,17 +230,27 @@ class Engine:
             "levels",
             lambda: D.stack_levels(ids, constrained,
                                    order_position=order.get("position")))
-        z, z_status = timed(
-            "metric_z",
-            lambda: D.solve_metric_z(ids, constrained, radii, layers, params,
-                                     order_position=order.get("position")))
+        extent = None
+        if settings.height_model == "bending":
+            z, extent, z_status, r_min = timed(
+                "metric_z",
+                lambda: D.bending.solve_bending_z(
+                    ids, constrained, scene.centrelines, radii, params,
+                    order.get("position") or {}, settings.bend_min_radius_px))
+            order["bend_min_radius_px"] = round(r_min, 3)
+        else:
+            z, z_status = timed(
+                "metric_z",
+                lambda: D.solve_metric_z(ids, constrained, radii, layers, params,
+                                         order_position=order.get("position")))
+        order["height_model"] = settings.height_model
         # The gate always measures BOTH sets, whatever was constrained, so
         # turning the grazing option off reports the interpenetration it causes
         # instead of hiding it.
         violations = D.clearance_violations(crossings + contacts, z, radii, params)
 
         return _document(scene=scene, settings=settings, params=params,
-                         ids=ids, radii=radii, crossings=crossings,
+                         ids=ids, radii=radii, crossings=crossings, extent=extent,
                          contacts=contacts, order=order, cycle_of=cycle_of,
                          layers=layers, n_layers=n_layers, levels=levels,
                          n_levels=n_levels, z=z, z_status=z_status,
@@ -248,7 +258,7 @@ class Engine:
                          timings=timings)
 
 
-def _document(*, scene, settings, params, ids, radii, crossings, contacts,
+def _document(*, scene, settings, params, ids, radii, crossings, extent=None, contacts,
               order, cycle_of, layers, n_layers, levels, n_levels, z, z_status,
               violations, use_image, timings) -> dict:
     """The result the UI, the exports and the tests all read.
@@ -260,7 +270,8 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
     public surface that exports and saved documents depend on.
     """
     n_abstained = sum(1 for c in crossings if c.abstain)
-    thickness = D.film_thickness(ids, z, radii, params)
+    thickness = (D.bending.film_thickness(ids, extent, radii, params)
+                 if extent else D.film_thickness(ids, z, radii, params))
 
     # A scale the user did not set falls back to whatever the scene knows;
     # it is carried in the result so exports and the UI agree on it, and
@@ -333,6 +344,8 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
             "n_decided": len(crossings) - int(n_abstained),
             "n_grazing_overlaps": len(contacts),
             "ordering": settings.ordering,
+            "height_model": order.get("height_model"),
+            "bend_min_radius_px": order.get("bend_min_radius_px"),
             "undecided_order": order.get("undecided_order"),
             "undecided_placement": order.get("undecided_placement"),
             "grazing_constrained": bool(settings.clear_grazing_overlaps),

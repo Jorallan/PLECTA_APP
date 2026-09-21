@@ -81,6 +81,13 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "Which over/under solver ran: `hybrid`, which re-orders a whole connected "
      "component and can reverse a relation nothing contradicts, or `exact`, "
      "which reverses only relations on a genuine contradiction cycle."),
+    ("height_model", "depth",
+     "How heights came from the order: `compact_stack`, one height per "
+     "filament, or `bending`, a height per crossing under a minimum bend "
+     "radius."),
+    ("bend_min_radius_px", "depth",
+     "The tightest bend the height model allowed, in pixels. Derived from the "
+     "bundle diameter when the setting is 0."),
     ("undecided_order", "depth",
      "Which rule was asked for when stacking pairs the evidence could not "
      "decide: `compact` or `id_based`."),
