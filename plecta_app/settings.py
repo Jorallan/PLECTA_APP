@@ -51,8 +51,6 @@ class Settings:
     clear_grazing_overlaps: bool = False
     undecided_order: str = "compact"
     ordering: str = "hybrid"          # or "exact" -- see DepthParams.ordering
-    height_model: str = "compact_stack"   # or "bending"
-    bend_rho: float = 8.09                # (10,10) bundle value; see bending.py
     pixel_size_nm: float = 0.0        # 0 = unknown; lengths stay in pixels
     length_unit: str = "px"
 
@@ -61,9 +59,7 @@ class Settings:
                            abstain_score=float(self.abstain_score),
                            default_radius_px=float(self.fixed_radius_px),
                            z_gap_px=float(self.contact_gap_px),
-                           ordering=str(self.ordering),
-                           height_model=str(self.height_model),
-                           bend_rho=float(self.bend_rho))
+                           ordering=str(self.ordering))
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -118,28 +114,6 @@ CATALOG: List[Dict[str, Any]] = [
              "strongly connected components, so only relations on a genuine "
              "cycle are reversed: it keeps more evidence and builds a deeper, "
              "thicker stack. Every published number used `hybrid`."},
-    {"name": "height_model", "kind": "choice", "group": "Depth",
-     "label": "Height model",
-     "choices": [["compact_stack", "Flat filaments — as PLECTA ships"],
-                 ["bending", "Let filaments bend"]],
-     "help": "`Flat` gives each filament one height, so a filament that goes "
-             "over one neighbour and under the next can only be drawn as a "
-             "taller stack, and the film grows with the crossing graph. "
-             "`Bend` solves a height per crossing under a minimum bend "
-             "radius. Same ordering either way. Every published number used "
-             "`Flat`."},
-    {"name": "bend_rho", "kind": "number", "group": "Depth",
-     "label": "Stiffness rho (diameters per diameter risen)",
-     "min": 0.0, "max": 60.0, "step": 0.5,
-     "visible_when": {"height_model": "bending"},
-     "help": "How many filament DIAMETERS of length a filament needs in order "
-             "to rise by one diameter. Small is floppy and weaves tightly; "
-             "large is stiff and must stay flat over long runs; very large is "
-             "the flat model again. The default 8.09 is what the bundle "
-             "itself gives: rho^4 = 18 EI / (w_a d^2), and for a rope of "
-             "(10,10) tubes free to shear the tube count grows as d^2 and "
-             "cancels the d^2, so rho does not depend on the bundle diameter "
-             "at all -- 8.06 at 10 nm, 8.09 at 13.4, 8.12 at 20."},
     {"name": "fixed_radius_px", "kind": "number", "group": "Geometry",
      "label": "Radius (px)", "min": 0.5, "max": 40.0, "step": 0.5,
      "visible_when": {"radius_source": "fixed"},

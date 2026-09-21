@@ -662,13 +662,10 @@ export class DepthView {
     let k = 0;
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
-      let at = 0;
       for (const point of record.xy) {
         xyz[k * 3] = point[0];
         xyz[k * 3 + 1] = -point[1];        // y is flipped, as the mesh is
-        xyz[k * 3 + 2] = record.z_profile  // scaled by zScale at pick time
-          ? record.z_profile[at] : record.z;
-        at++;
+        xyz[k * 3 + 2] = record.z;         // scaled by zScale at pick time
         radius[k] = record.radius;
         level[k] = record.level;
         owner[k] = index;
@@ -784,9 +781,6 @@ export class DepthView {
       const rgb = colourFor(record, this.options.colourMode, extent).map((c) => c / 255);
       const points = record.xy;
       const radius = record.radius;
-      // the bending height model solves a height at every centreline point;
-      // without this the tube is drawn flat whatever the model produced
-      const profile = record.z_profile;
       const base = v;
       for (let k = 0; k < points.length; k++) {
         const previous = points[Math.max(0, k - 1)];
@@ -810,7 +804,7 @@ export class DepthView {
           colour[o] = rgb[0];
           colour[o + 1] = rgb[1];
           colour[o + 2] = rgb[2];
-          zcentre[v] = profile ? profile[k] : record.z;
+          zcentre[v] = record.z;
           layer[v] = record.level;
           instance[v] = record.id;
           v++;

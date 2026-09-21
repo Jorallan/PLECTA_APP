@@ -81,23 +81,6 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "Which over/under solver ran: `hybrid`, which re-orders a whole connected "
      "component and can reverse a relation nothing contradicts, or `exact`, "
      "which reverses only relations on a genuine contradiction cycle."),
-    ("height_model", "depth",
-     "How heights came from the order: `compact_stack`, one height per "
-     "filament, or `bending`, a height per crossing under a minimum bend "
-     "radius."),
-    ("bend_rho", "depth",
-     "Stiffness actually used: the arclength, in filament diameters, needed "
-     "to rise one diameter. About 8.1 when derived from the bundle."),
-    ("n_levels_from_order", "depth",
-     "The level count the ORDER implies, kept beside the height-derived one "
-     "the bending model slices by. They agree for a flat stack and need not "
-     "agree once filaments weave."),
-    ("level_height_px", "depth",
-     "Height of one level when levels are sliced by height, i.e. one filament "
-     "diameter."),
-    ("bend_min_radius_px", "depth",
-     "The tightest bend the height model allowed, in pixels. Derived from the "
-     "bundle diameter when the setting is 0."),
     ("undecided_order", "depth",
      "Which rule was asked for when stacking pairs the evidence could not "
      "decide: `compact` or `id_based`."),

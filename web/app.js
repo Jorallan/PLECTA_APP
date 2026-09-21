@@ -60,10 +60,8 @@ function annotate(result) {
   let zMin = Infinity, zMax = -Infinity, layerMax = 0, levelMax = 0;
   const levelOf = new Map();
   for (const record of result.instances) {
-    const lo = record.z_profile ? Math.min(...record.z_profile) : record.z;
-    const hi = record.z_profile ? Math.max(...record.z_profile) : record.z;
-    if (lo < zMin) zMin = lo;
-    if (hi > zMax) zMax = hi;
+    if (record.z < zMin) zMin = record.z;
+    if (record.z > zMax) zMax = record.z;
     if (record.layer > layerMax) layerMax = record.layer;
     if (record.level > levelMax) levelMax = record.level;
     levelOf.set(record.id, record.level);
