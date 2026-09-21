@@ -85,6 +85,16 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "How heights came from the order: `compact_stack`, one height per "
      "filament, or `bending`, a height per crossing under a minimum bend "
      "radius."),
+    ("bend_rho", "depth",
+     "Stiffness actually used: the arclength, in filament diameters, needed "
+     "to rise one diameter. About 8.1 when derived from the bundle."),
+    ("n_levels_from_order", "depth",
+     "The level count the ORDER implies, kept beside the height-derived one "
+     "the bending model slices by. They agree for a flat stack and need not "
+     "agree once filaments weave."),
+    ("level_height_px", "depth",
+     "Height of one level when levels are sliced by height, i.e. one filament "
+     "diameter."),
     ("bend_min_radius_px", "depth",
      "The tightest bend the height model allowed, in pixels. Derived from the "
      "bundle diameter when the setting is 0."),

@@ -52,7 +52,7 @@ class Settings:
     undecided_order: str = "compact"
     ordering: str = "hybrid"          # or "exact" -- see DepthParams.ordering
     height_model: str = "compact_stack"   # or "bending"
-    bend_min_radius_px: float = 0.0       # 0 derives it from the bundle diameter
+    bend_rho: float = 0.0                 # 0 uses the (10,10) bundle value
     pixel_size_nm: float = 0.0        # 0 = unknown; lengths stay in pixels
     length_unit: str = "px"
 
@@ -63,7 +63,7 @@ class Settings:
                            z_gap_px=float(self.contact_gap_px),
                            ordering=str(self.ordering),
                            height_model=str(self.height_model),
-                           bend_min_radius_px=float(self.bend_min_radius_px))
+                           bend_rho=float(self.bend_rho))
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -128,13 +128,17 @@ CATALOG: List[Dict[str, Any]] = [
              "`Bend` solves a height per crossing under a minimum bend "
              "radius. Same ordering either way. Every published number used "
              "`Flat`."},
-    {"name": "bend_min_radius_px", "kind": "number", "group": "Depth",
-     "label": "Tightest bend allowed (px)", "min": 0.0, "max": 2000.0, "step": 5.0,
+    {"name": "bend_rho", "kind": "number", "group": "Depth",
+     "label": "Stiffness rho (diameters per diameter risen)",
+     "min": 0.0, "max": 60.0, "step": 0.5,
      "visible_when": {"height_model": "bending"},
-     "help": "0 derives it from the bundle: for a rope of (10,10) tubes free "
-             "to shear, the adhesion-bending balance gives rho^2 d / 6, about "
-             "146 nm on a 13.4 nm bundle. Smaller values let filaments weave "
-             "more sharply and give a thinner film."},
+     "help": "How many filament DIAMETERS of length a filament needs in order "
+             "to rise by one diameter. Small is floppy and weaves tightly; "
+             "large is stiff and must stay flat over long runs; very large is "
+             "the flat model again. 0 uses what the bundle itself gives: "
+             "rho^4 = 18 EI / (w_a d^2), and for a rope of (10,10) tubes free "
+             "to shear the diameter cancels, leaving rho about 8.1 whatever "
+             "the bundle is."},
     {"name": "fixed_radius_px", "kind": "number", "group": "Geometry",
      "label": "Radius (px)", "min": 0.5, "max": 40.0, "step": 0.5,
      "visible_when": {"radius_source": "fixed"},

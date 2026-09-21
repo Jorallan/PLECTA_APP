@@ -231,13 +231,29 @@ class Engine:
             lambda: D.stack_levels(ids, constrained,
                                    order_position=order.get("position")))
         extent = None
+        profiles = {}
+        ordering_levels, ordering_n_levels = levels, n_levels
         if settings.height_model == "bending":
-            z, extent, z_status, r_min = timed(
+            z, extent, z_status, bend = timed(
                 "metric_z",
                 lambda: D.bending.solve_bending_z(
                     ids, constrained, scene.centrelines, radii, params,
-                    order.get("position") or {}, settings.bend_min_radius_px))
-            order["bend_min_radius_px"] = round(r_min, 3)
+                    order.get("position") or {}, settings.bend_rho))
+            order["bend_rho"] = bend["rho"]
+            order["bend_min_radius_px"] = bend["min_radius_px"]
+            profiles = bend["profiles"]
+            # `assign_layers` and `stack_levels` count the ORDER: the longest
+            # chain of over/under relations. That is the right answer for a
+            # flat stack, where one relation is one layer, and the wrong one
+            # here, where a filament weaves through several. Slice by height
+            # instead, in whole filament diameters, and keep the ordering
+            # count beside it under its own name.
+            diameter = 2.0 * float(np.median([radii.get(i, params.default_radius_px)
+                                              for i in ids])) or 1.0
+            levels = {i: int(max(0.0, z.get(i, 0.0)) // diameter) for i in ids}
+            n_levels = (max(levels.values()) + 1) if levels else 1
+            order["n_levels_from_order"] = ordering_n_levels
+            order["level_height_px"] = round(diameter, 3)
         else:
             z, z_status = timed(
                 "metric_z",
@@ -251,6 +267,7 @@ class Engine:
 
         return _document(scene=scene, settings=settings, params=params,
                          ids=ids, radii=radii, crossings=crossings, extent=extent,
+                         profiles=profiles,
                          contacts=contacts, order=order, cycle_of=cycle_of,
                          layers=layers, n_layers=n_layers, levels=levels,
                          n_levels=n_levels, z=z, z_status=z_status,
@@ -258,7 +275,8 @@ class Engine:
                          timings=timings)
 
 
-def _document(*, scene, settings, params, ids, radii, crossings, extent=None, contacts,
+def _document(*, scene, settings, params, ids, radii, crossings, extent=None,
+              profiles=None, contacts,
               order, cycle_of, layers, n_layers, levels, n_levels, z, z_status,
               violations, use_image, timings) -> dict:
     """The result the UI, the exports and the tests all read.
@@ -310,7 +328,12 @@ def _document(*, scene, settings, params, ids, radii, crossings, extent=None, co
                        if i in scene.widths else None),
              "length": round(float(_polyline_length(scene.centrelines[i])), 2),
              "n_points": int(len(scene.centrelines[i])),
-             "xy": np.round(scene.centrelines[i], 2).tolist()}
+             "xy": np.round(scene.centrelines[i], 2).tolist(),
+             # the solved height at every centreline point, present only under
+             # the bending model; the 3-D tubes follow it instead of sitting
+             # at one height
+             **({"z_profile": np.round(profiles[i], 3).tolist()}
+                if profiles and i in profiles else {})}
             for i in ids
         ],
         "crossings": [
@@ -345,6 +368,9 @@ def _document(*, scene, settings, params, ids, radii, crossings, extent=None, co
             "n_grazing_overlaps": len(contacts),
             "ordering": settings.ordering,
             "height_model": order.get("height_model"),
+            "bend_rho": order.get("bend_rho"),
+            "n_levels_from_order": order.get("n_levels_from_order"),
+            "level_height_px": order.get("level_height_px"),
             "bend_min_radius_px": order.get("bend_min_radius_px"),
             "undecided_order": order.get("undecided_order"),
             "undecided_placement": order.get("undecided_placement"),
@@ -439,6 +465,8 @@ def tube_inputs(result: dict) -> Tuple[Dict[int, np.ndarray], Dict[int, float],
     """(centrelines, z, radii) pulled back out of a result dict, for export."""
     centrelines = {int(r["id"]): np.asarray(r["xy"], dtype=np.float64)
                    for r in result["instances"]}
-    z = {int(r["id"]): float(r["z"]) for r in result["instances"]}
+    z = {int(r["id"]): (np.asarray(r["z_profile"], dtype=np.float64)
+                        if r.get("z_profile") else float(r["z"]))
+         for r in result["instances"]}
     radii = {int(r["id"]): float(r["radius"]) for r in result["instances"]}
     return centrelines, z, radii
