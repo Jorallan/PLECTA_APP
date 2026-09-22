@@ -81,6 +81,32 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "Which over/under solver ran: `hybrid`, which re-orders a whole connected "
      "component and can reverse a relation nothing contradicts, or `exact`, "
      "which reverses only relations on a genuine contradiction cycle."),
+    # -- bending option -- present in a report only when the bending height
+    # model ran
+    ("height_model", "depth",
+     "Present only when the bending height model ran (`bending`). A report "
+     "without it came from the flat model, one height per filament, which is "
+     "the default and produced every published number."),
+    ("bend_rho", "depth",
+     "Stiffness actually used: the arclength, in filament diameters, needed "
+     "to rise one diameter. 8.09 is the (10,10) rope value. Only under "
+     "`bending`."),
+    ("bend_min_radius_px", "depth",
+     "The tightest bend the height model allowed a filament of the scene's "
+     "median diameter, rho\u00b2 d / 6, in pixels; each filament is held to its "
+     "own diameter's radius. Only under `bending`."),
+    ("bend_sample_px", "depth",
+     "Spacing of the solved heights along each filament, in pixels. Only "
+     "under `bending`."),
+    ("n_levels_from_order", "depth",
+     "The level count the ORDER implies (the longest chain of over/under "
+     "relations), kept beside `n_stack_levels`, which under `bending` slices "
+     "by height instead: each filament in the highest slab its profile "
+     "reaches, in whole filament diameters. Only under `bending`."),
+    ("level_height_px", "depth",
+     "Height of one level when levels are sliced by height, i.e. one median "
+     "filament diameter. Only under `bending`."),
+    # -- end bending option --
     ("undecided_order", "depth",
      "Which rule was asked for when stacking pairs the evidence could not "
      "decide: `compact` or `id_based`."),

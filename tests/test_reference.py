@@ -111,10 +111,15 @@ def _sample_report() -> set:
                         "width_px": 12.0}]}
         path = Path(folder) / "scene_centerlines.json"
         path.write_text(json.dumps(payload), encoding="utf-8")
+        engine = Engine()
         # an annotation with no image beside it: the annotated width
-        report = Engine().run(Settings(scene_path=str(path),
-                                       radius_source="annotation_width"))["report"]
-    return set(report)
+        report = engine.run(Settings(scene_path=str(path),
+                                     radius_source="annotation_width"))["report"]
+        # the bending height model adds fields that exist only when it ran
+        bent = engine.run(Settings(scene_path=str(path),
+                                   radius_source="annotation_width",
+                                   height_model="bending"))["report"]
+    return set(report) | set(bent)
 
 
 if __name__ == "__main__":

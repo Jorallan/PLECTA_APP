@@ -280,6 +280,27 @@ class Camera {
   }
 }
 
+/** Height of a filament where it passes (x, y): its profile at the nearest
+ *  centreline point under the bending height model, its one height
+ *  otherwise. */
+function heightAt(record, x, y) {
+  const profile = record.z_profile;
+  if (!profile) return record.z;
+  let best = 0;
+  let bestDistance = Infinity;
+  const xy = record.xy;
+  for (let k = 0; k < xy.length; k++) {
+    const dx = xy[k][0] - x;
+    const dy = xy[k][1] - y;
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = k;
+    }
+  }
+  return profile[best];
+}
+
 export class DepthView {
   constructor(canvas) {
     this.canvas = canvas;
@@ -537,10 +558,10 @@ export class DepthView {
     const gl = this.gl;
     const result = this.result;
     if (!result) return;
-    const height = new Map();
+    const byId = new Map();
     const radius = new Map();
     for (const record of result.instances) {
-      height.set(record.id, record.z);
+      byId.set(record.id, record);
       radius.set(record.id, record.radius);
     }
     const at = [];
@@ -551,8 +572,11 @@ export class DepthView {
       const grazing = crossing.kind === "grazing";
       if (grazing && !this.options.showGrazing) continue;
       if (!grazing && !this.options.showCrossings) continue;
-      const zi = height.get(crossing.i) ?? 0;
-      const zj = height.get(crossing.j) ?? 0;
+      // under the bending height model a filament has a height at every
+      // point, and the marker sits where the two actually meet
+      const ri = byId.get(crossing.i), rj = byId.get(crossing.j);
+      const zi = ri ? heightAt(ri, crossing.x, crossing.y) : 0;
+      const zj = rj ? heightAt(rj, crossing.x, crossing.y) : 0;
       const top = Math.max(zi, zj);
       const lift = (radius.get(zi > zj ? crossing.i : crossing.j) ?? 4) + 2;
       // the marker rides just above the upper rod, so it is not buried in it
@@ -662,10 +686,13 @@ export class DepthView {
     let k = 0;
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
+      let at = 0;
       for (const point of record.xy) {
         xyz[k * 3] = point[0];
         xyz[k * 3 + 1] = -point[1];        // y is flipped, as the mesh is
-        xyz[k * 3 + 2] = record.z;         // scaled by zScale at pick time
+        xyz[k * 3 + 2] = record.z_profile  // scaled by zScale at pick time
+          ? record.z_profile[at] : record.z;
+        at++;
         radius[k] = record.radius;
         level[k] = record.level;
         owner[k] = index;
@@ -781,6 +808,9 @@ export class DepthView {
       const rgb = colourFor(record, this.options.colourMode, extent).map((c) => c / 255);
       const points = record.xy;
       const radius = record.radius;
+      // the bending height model solves a height at every centreline point;
+      // without this the tube is drawn flat whatever the model produced
+      const profile = record.z_profile;
       const base = v;
       for (let k = 0; k < points.length; k++) {
         const previous = points[Math.max(0, k - 1)];
@@ -804,7 +834,7 @@ export class DepthView {
           colour[o] = rgb[0];
           colour[o + 1] = rgb[1];
           colour[o + 2] = rgb[2];
-          zcentre[v] = record.z;
+          zcentre[v] = profile ? profile[k] : record.z;
           layer[v] = record.level;
           instance[v] = record.id;
           v++;
@@ -839,7 +869,7 @@ export class DepthView {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
     this.counts.indices = f;
-    const heights = records.map((record) => record.z);
+    const heights = records.flatMap((record) => record.z_profile || [record.z]);
     const thickest = Math.max(...records.map((record) => record.radius), 1);
     this.bounds.zMin = Math.min(...heights, 0) - thickest;
     this.bounds.zMax = Math.max(...heights, 1) + thickest;
