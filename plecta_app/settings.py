@@ -51,6 +51,12 @@ class Settings:
     clear_grazing_overlaps: bool = False
     undecided_order: str = "compact"
     ordering: str = "hybrid"          # or "exact" -- see DepthParams.ordering
+    # -- bending option -- (PLECTA's plecta/bending.py and BENDING.md); the
+    # two numbers are inert unless height_model is "bending"
+    height_model: str = "compact_stack"   # or "bending"
+    bend_rho: float = 8.09                # (10,10) rope value; PLECTA's default
+    bend_sample_px: float = 6.0           # height-chain spacing; PLECTA's default
+    # -- end bending option --
     pixel_size_nm: float = 0.0        # 0 = unknown; lengths stay in pixels
     length_unit: str = "px"
 
@@ -59,7 +65,12 @@ class Settings:
                            abstain_score=float(self.abstain_score),
                            default_radius_px=float(self.fixed_radius_px),
                            z_gap_px=float(self.contact_gap_px),
-                           ordering=str(self.ordering))
+                           ordering=str(self.ordering),
+                           # -- bending option --
+                           height_model=str(self.height_model),
+                           bend_rho=float(self.bend_rho),
+                           bend_sample_px=float(self.bend_sample_px))
+                           # -- end bending option --
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -114,6 +125,50 @@ CATALOG: List[Dict[str, Any]] = [
              "strongly connected components, so only relations on a genuine "
              "cycle are reversed: it keeps more evidence and builds a deeper, "
              "thicker stack. Every published number used `hybrid`."},
+    # -- bending option --
+    {"name": "height_model", "kind": "choice", "group": "Depth",
+     "label": "Height model",
+     "choices": [["compact_stack", "Flat filaments \u2014 as PLECTA ships"],
+                 ["bending", "Let filaments bend"]],
+     "help": "`Flat` gives each filament one height, so a filament that goes "
+             "over one neighbour and under the next can only be drawn as a "
+             "taller stack, and the film grows with the crossing graph. "
+             "`Bend` solves a height every few pixels along each filament "
+             "under a minimum bend radius set by the bundle's stiffness and "
+             "adhesion (146 nm for a 13.4 nm bundle). The over/under order, "
+             "the crossings, the evidence and everything 2-D are identical "
+             "either way; only the heights change, and the gate then reads "
+             "each filament where it meets its neighbour. On the reference "
+             "annotation the film reads 64 nm bent against 121 nm flat. "
+             "Every published number used `Flat`."},
+    {"name": "bend_rho", "kind": "number", "group": "Depth",
+     "label": "Stiffness rho (diameters per diameter risen)",
+     "min": 0.0, "max": 1000.0, "step": 0.5,
+     "visible_when": {"height_model": "bending"},
+     "help": "How many filament DIAMETERS of arclength a filament needs in "
+             "order to rise by one diameter. The bend radius it allows is "
+             "rho\u00b2 d / 6, which equals the peel radius sqrt(EI / 2 w_a) at "
+             "which bending energy per unit length equals the adhesion given "
+             "up, so it scales with each filament's own diameter. 8.09 is "
+             "what a rope of (10,10) tubes free to shear gives, and it does "
+             "not depend on the bundle diameter: the tube count grows as "
+             "d\u00b2 and cancels the d\u00b2 in rho\u2074 = 18 EI / (w_a d\u00b2). Other "
+             "literature values for the adhesion give 6.5 to 7.9. Small is "
+             "floppy and weaves tightly; large is stiff and must stay flat "
+             "over long runs; very large is the flat model again, exactly. "
+             "0 asks PLECTA to derive it at run time."},
+    {"name": "bend_sample_px", "kind": "number", "group": "Depth",
+     "label": "Height-chain spacing (px)",
+     "min": 1.0, "max": 20.0, "step": 0.5,
+     "visible_when": {"height_model": "bending"},
+     "help": "How far apart along a filament the heights are solved. A "
+             "discretisation, not a physical quantity: a coarser chain cannot "
+             "realise the tightest allowed ramp, so the film converges from "
+             "above -- on the reference annotation 60.8 nm at 1.5 px, 61.1 "
+             "at 3, 64.3 at 6 and 67.4 at 12, taking 27, 5.6, 1.3 and 0.4 s. "
+             "6 is the interactive compromise; 3 is within 0.5 % of the "
+             "converged value."},
+    # -- end bending option --
     {"name": "fixed_radius_px", "kind": "number", "group": "Geometry",
      "label": "Radius (px)", "min": 0.5, "max": 40.0, "step": 0.5,
      "visible_when": {"radius_source": "fixed"},

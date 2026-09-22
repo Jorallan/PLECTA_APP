@@ -95,13 +95,30 @@ def _rasterise(instances, shape: Tuple[int, int], scale: int):
         cols = np.clip(np.round(ax).astype(int) - x0, 0, crop.shape[1] - 1)
         rows = np.clip(np.round(ay).astype(int) - y0, 0, crop.shape[0] - 1)
         crop[rows, cols] = False
+        # -- bending option -- a height PER POINT where the record carries
+        # one. Under the bending height model a filament rises over one
+        # crossing and falls under the next, and its mean height would
+        # render a flat rod that occludes wrongly at both. The axis is
+        # already stamped and the distance transform already returns the
+        # nearest stamped pixel, so the profile rides along at no extra
+        # cost: stamp z beside the axis, read it back through `indices`.
+        # Absent (the flat model), nothing changes.
+        profile = record.get("z_profile")
+        zmap = None
+        if profile is not None and len(profile) == len(points):
+            zt = np.interp(t, arc, np.asarray(profile, dtype=np.float64))
+            zmap = np.full(crop.shape, float(record["z"]), dtype=np.float64)
+            zmap[rows, cols] = zt
+        # -- end bending option --
         distance, indices = distance_transform_edt(crop, return_indices=True)
         inside = distance <= radius
         if not inside.any():
             continue
         d = np.clip(distance[inside] / radius, 0.0, 1.0)
         normal_z = np.sqrt(np.maximum(0.0, 1.0 - d * d))
-        surface = float(record["z"]) * scale + radius * normal_z
+        z_here = (float(record["z"]) if zmap is None
+                  else zmap[indices[0][inside], indices[1][inside]])
+        surface = z_here * scale + radius * normal_z
         window = (slice(y0, y1), slice(x0, x1))
         current = height[window]
         winner = np.zeros(crop.shape, dtype=bool)

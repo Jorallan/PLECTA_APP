@@ -196,7 +196,16 @@ function showInstanceInspector(record, x, y, pinned) {
   line("mean width", noWidth ? "not annotated" : formatLength(record.width),
        noWidth ? "abstain" : "");
   line(`radius used${fixed ? " (fixed)" : ""}`, formatLength(record.radius));
-  line("height z", formatLength(record.z));
+  if (record.z_profile) {
+    // the bending height model: a filament spans a range of heights, and
+    // its one number is the mean of them
+    line("height z (mean)", formatLength(record.z));
+    line("height range",
+         `${formatLength(Math.min(...record.z_profile))} \u2013 `
+         + `${formatLength(Math.max(...record.z_profile))}`);
+  } else {
+    line("height z", formatLength(record.z));
+  }
   line("stack level", `${record.level} of 0–${extent.levelMax}`);
   line("K layer", `${record.layer} of 0–${extent.layerMax}`);
   line("crossings", `${facts.crossings}`);

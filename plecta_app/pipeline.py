@@ -230,17 +230,59 @@ class Engine:
             "levels",
             lambda: D.stack_levels(ids, constrained,
                                    order_position=order.get("position")))
-        z, z_status = timed(
-            "metric_z",
-            lambda: D.solve_metric_z(ids, constrained, radii, layers, params,
-                                     order_position=order.get("position")))
+        # -- bending option -- (PLECTA's plecta/bending.py; the `height_model`
+        # setting). Off, this block is skipped and nothing below differs from
+        # before the option existed. The order above is read, never changed.
+        extent = None
+        profiles = {}
+        chains = None
+        if settings.height_model == "bending":
+            z, extent, z_status, bend = timed(
+                "metric_z",
+                lambda: D.bending.solve_bending_z(
+                    ids, constrained, scene.centrelines, radii, params,
+                    order.get("position") or {}, settings.bend_rho))
+            profiles = bend["profiles"]
+            chains = bend.get("chains") or None
+            order["height_model"] = "bending"
+            order["bend_rho"] = bend["rho"]
+            order["bend_min_radius_px"] = bend["min_radius_px"]
+            order["bend_sample_px"] = bend.get("sample_px")
+            # `assign_layers` and `stack_levels` count the ORDER: the longest
+            # chain of over/under relations. That is the right answer for a
+            # flat stack, where one relation is one layer, and the wrong one
+            # here, where a filament weaves through several. Slice by height
+            # instead, in whole filament diameters, each filament in the
+            # highest slab its profile reaches, and keep the ordering count
+            # beside it under its own name.
+            order["n_levels_from_order"] = int(n_levels)
+            diameter = 2.0 * float(np.median([radii.get(i, params.default_radius_px)
+                                              for i in ids])) or 1.0
+            top = {i: (extent[i][1] if i in extent else z.get(i, 0.0)) for i in ids}
+            levels = {i: int(max(0.0, top[i]) // diameter) for i in ids}
+            n_levels = (max(levels.values()) + 1) if levels else 1
+            order["level_height_px"] = round(diameter, 3)
+        # -- end bending option --
+        else:
+            z, z_status = timed(
+                "metric_z",
+                lambda: D.solve_metric_z(ids, constrained, radii, layers, params,
+                                         order_position=order.get("position")))
         # The gate always measures BOTH sets, whatever was constrained, so
         # turning the grazing option off reports the interpenetration it causes
         # instead of hiding it.
-        violations = D.clearance_violations(crossings + contacts, z, radii, params)
+        # -- bending option -- under it the gate reads each profile where the
+        # pair meets; one height per filament would be the mean of a curve
+        if chains:
+            violations = D.bending.clearance_violations(
+                crossings + contacts, chains, scene.centrelines, radii, params)
+        # -- end bending option --
+        else:
+            violations = D.clearance_violations(crossings + contacts, z, radii, params)
 
         return _document(scene=scene, settings=settings, params=params,
                          ids=ids, radii=radii, crossings=crossings,
+                         extent=extent, profiles=profiles,
                          contacts=contacts, order=order, cycle_of=cycle_of,
                          layers=layers, n_layers=n_layers, levels=levels,
                          n_levels=n_levels, z=z, z_status=z_status,
@@ -250,7 +292,7 @@ class Engine:
 
 def _document(*, scene, settings, params, ids, radii, crossings, contacts,
               order, cycle_of, layers, n_layers, levels, n_levels, z, z_status,
-              violations, use_image, timings) -> dict:
+              violations, use_image, timings, extent=None, profiles=None) -> dict:
     """The result the UI, the exports and the tests all read.
 
     Assembly only: every number here was decided upstream, and nothing in this
@@ -260,7 +302,11 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
     public surface that exports and saved documents depend on.
     """
     n_abstained = sum(1 for c in crossings if c.abstain)
-    thickness = D.film_thickness(ids, z, radii, params)
+    # -- bending option -- the film is the envelope of the profiles
+    bent = bool(extent) and order.get("height_model") == "bending"
+    thickness = (D.bending.film_thickness(ids, extent, radii, params) if bent
+                 else D.film_thickness(ids, z, radii, params))
+    # -- end bending option --
 
     # A scale the user did not set falls back to whatever the scene knows;
     # it is carried in the result so exports and the UI agree on it, and
@@ -280,10 +326,18 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
                                          if scene.pixel_size else False)),
                   "unit": settings.length_unit},
         "assumptions": {
-            "planar_instances": "dz/ds = 0 (one constant z per instance)",
+            # -- bending option -- a record says which shape it assumed
+            "planar_instances": (
+                "|d2z/ds2| <= 1/R_min(d), dz/ds = 0 at the ends (bending)"
+                if bent else "dz/ds = 0 (one constant z per instance)"),
             "cross_section": "circular, radius r_i",
-            "metric_z_prior": "compact stack: above-relations pulled to "
-                              "touching, subject to non-interpenetration",
+            "metric_z_prior": (
+                "compact prior along each filament: least lifted area, "
+                "subject to non-interpenetration and the bend radius"
+                if bent else
+                "compact stack: above-relations pulled to "
+                "touching, subject to non-interpenetration"),
+            # -- end bending option --
             "evidence": _evidence_description(params, use_image),
         },
         "instances": [
@@ -299,7 +353,13 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
                        if i in scene.widths else None),
              "length": round(float(_polyline_length(scene.centrelines[i])), 2),
              "n_points": int(len(scene.centrelines[i])),
-             "xy": np.round(scene.centrelines[i], 2).tolist()}
+             "xy": np.round(scene.centrelines[i], 2).tolist(),
+             # -- bending option -- the solved height at every centreline
+             # point, present only under the bending model; the 3-D view, the
+             # re-rendered SEM and the tube export follow it
+             **({"z_profile": np.round(profiles[i], 3).tolist()}
+                if profiles and i in profiles else {})}
+             # -- end bending option --
             for i in ids
         ],
         "crossings": [
@@ -333,6 +393,15 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
             "n_decided": len(crossings) - int(n_abstained),
             "n_grazing_overlaps": len(contacts),
             "ordering": settings.ordering,
+            # -- bending option -- present only when the bending model ran
+            **({"height_model": "bending",
+                "bend_rho": order.get("bend_rho"),
+                "bend_min_radius_px": order.get("bend_min_radius_px"),
+                "bend_sample_px": order.get("bend_sample_px"),
+                "n_levels_from_order": order.get("n_levels_from_order"),
+                "level_height_px": order.get("level_height_px")}
+               if bent else {}),
+            # -- end bending option --
             "undecided_order": order.get("undecided_order"),
             "undecided_placement": order.get("undecided_placement"),
             "grazing_constrained": bool(settings.clear_grazing_overlaps),
@@ -426,6 +495,10 @@ def tube_inputs(result: dict) -> Tuple[Dict[int, np.ndarray], Dict[int, float],
     """(centrelines, z, radii) pulled back out of a result dict, for export."""
     centrelines = {int(r["id"]): np.asarray(r["xy"], dtype=np.float64)
                    for r in result["instances"]}
-    z = {int(r["id"]): float(r["z"]) for r in result["instances"]}
+    # -- bending option -- a profile where the record carries one
+    z = {int(r["id"]): (np.asarray(r["z_profile"], dtype=np.float64)
+                        if r.get("z_profile") else float(r["z"]))
+         for r in result["instances"]}
+    # -- end bending option --
     radii = {int(r["id"]): float(r["radius"]) for r in result["instances"]}
     return centrelines, z, radii
