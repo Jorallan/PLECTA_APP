@@ -42,7 +42,7 @@ class Settings:
     scene_path: str = ""
     image_path: str = ""
     grouping_config_path: str = ""    # a `plecta-tune` config, applied to grouping
-    radius_source: str = "annotation_width"   # or "sem_fwhm", "fixed"
+    radius_source: str = "sem_fwhm"           # or annotation_width/fixed
     fixed_radius_px: float = 5.0
     crossing_merge_px: float = 8.0
     use_image_evidence: bool = True
@@ -94,8 +94,8 @@ CATALOG: List[Dict[str, Any]] = [
              "this is applied on top at run time."},
     {"name": "radius_source", "kind": "choice", "group": "Geometry",
      "label": "Filament radius",
-     "choices": [["annotation_width", "Half the annotated width"],
-                 ["sem_fwhm", "Measured from the image (FWHM)"],
+     "choices": [["sem_fwhm", "Measured from the image (FWHM)"],
+                 ["annotation_width", "Half the annotated width"],
                  ["fixed", "One fixed radius"]],
      "help": "Radius sets the contact separation r_i + r_j used for metric z, "
              "the grazing-overlap test and the exported tube geometry. It no "

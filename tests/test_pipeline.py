@@ -67,7 +67,7 @@ class TestSyntheticScene(unittest.TestCase):
                     [(1, [[20, 100], [180, 100]], 12.0),
                      (2, [[100, 20], [100, 180]], 12.0)],
                     image=canvas)
-        result = Engine().run(Settings(scene_path=str(self.folder)))
+        result = Engine().run(Settings(scene_path=str(self.folder), radius_source="annotation_width"))
         self.assertEqual(result["report"]["n_crossings"], 1)
         crossing = result["crossings"][0]
         self.assertFalse(crossing["abstain"])
@@ -104,7 +104,7 @@ class TestSyntheticScene(unittest.TestCase):
                                  {"id": 2, "centerline_xy": [[100, 20], [100, 180]]}]}
         (self.folder / "scene_centerlines.json").write_text(
             json.dumps(payload), encoding="utf-8")
-        result = Engine().run(Settings(scene_path=str(self.folder)))
+        result = Engine().run(Settings(scene_path=str(self.folder), radius_source="annotation_width"))
         self.assertEqual([r["width"] for r in result["instances"]], [None, None])
 
     def test_identical_rods_abstain_but_still_clear(self):
@@ -115,7 +115,7 @@ class TestSyntheticScene(unittest.TestCase):
                     [(1, [[20, 100], [180, 100]], 12.0),
                      (2, [[100, 20], [100, 180]], 12.0)],
                     image=canvas)
-        result = Engine().run(Settings(scene_path=str(self.folder)))
+        result = Engine().run(Settings(scene_path=str(self.folder), radius_source="annotation_width"))
         self.assertTrue(result["crossings"][0]["abstain"])
         self.assertEqual(result["report"]["clearance_violations"], [])
         heights = sorted(r["z"] for r in result["instances"])
@@ -126,13 +126,13 @@ class TestSyntheticScene(unittest.TestCase):
                     [(1, [[20, 100], [180, 100]], 12.0),
                      (2, [[20, 108], [180, 108]], 12.0)])
         engine = Engine()
-        on = engine.run(Settings(scene_path=str(self.folder),
+        on = engine.run(Settings(scene_path=str(self.folder), radius_source="annotation_width",
                                  clear_grazing_overlaps=True))
         self.assertEqual(on["report"]["n_crossings"], 0)
         self.assertEqual(on["report"]["n_grazing_overlaps"], 1)
         self.assertEqual(on["report"]["clearance_violations"], [])
 
-        off = engine.run(Settings(scene_path=str(self.folder),
+        off = engine.run(Settings(scene_path=str(self.folder), radius_source="annotation_width",
                                   clear_grazing_overlaps=False))
         # the gate measures the same geometry either way: turning the option off
         # must SHOW the interpenetration, never hide it
@@ -142,7 +142,7 @@ class TestSyntheticScene(unittest.TestCase):
         write_scene(self.folder,
                     [(1, [[20, 100], [180, 100]], 12.0),
                      (2, [[100, 20], [100, 180]], 12.0)])
-        result = Engine().run(Settings(scene_path=str(self.folder)))
+        result = Engine().run(Settings(scene_path=str(self.folder), radius_source="annotation_width"))
         self.assertFalse(result["report"]["image_evidence"])
         self.assertEqual(result["report"]["n_abstained"], 1)
         self.assertEqual(result["report"]["clearance_violations"], [])
@@ -152,7 +152,7 @@ class TestSyntheticScene(unittest.TestCase):
                     [(1, [[20, 100], [180, 100]], 12.0),
                      (2, [[100, 20], [100, 180]], 20.0)])
         engine = Engine()
-        annotated = engine.run(Settings(scene_path=str(self.folder)))
+        annotated = engine.run(Settings(scene_path=str(self.folder), radius_source="annotation_width"))
         self.assertAlmostEqual(annotated["report"]["film_thickness_px"], 32.0, places=6)
         fixed = engine.run(Settings(scene_path=str(self.folder),
                                     radius_source="fixed", fixed_radius_px=4.0))
@@ -237,7 +237,7 @@ class TestSyntheticScene(unittest.TestCase):
         write_scene(self.folder,
                     [(1, [[20, 100], [180, 100]], 12.0),
                      (2, [[100, 20], [100, 180]], 12.0)])
-        report = Engine().run(Settings(scene_path=str(self.folder)))["report"]
+        report = Engine().run(Settings(scene_path=str(self.folder), radius_source="annotation_width"))["report"]
         self.assertEqual(report["scoring"], "noise_floored")
         self.assertAlmostEqual(report["abstain_threshold"], 0.40, places=9)
 
@@ -269,7 +269,7 @@ class TestSettingsCoercion(unittest.TestCase):
                            "radius_source": "nonsense", "bogus": 1})
         self.assertEqual(settings.abstain_score, 2.0)
         self.assertEqual(settings.contact_gap_px, 0.0)
-        self.assertEqual(settings.radius_source, "annotation_width")
+        self.assertEqual(settings.radius_source, "sem_fwhm")
 
     def test_depth_params_follow_the_settings(self):
         params = Settings(crossing_merge_px=3.0, contact_gap_px=1.5).depth_params()
@@ -364,6 +364,7 @@ class TestReferenceNumbers(unittest.TestCase):
         if not REFERENCE_SCENE.is_dir():
             self.skipTest("reference dataset not present")
         report = Engine().run(Settings(scene_path=str(REFERENCE_SCENE),
+                                       radius_source="annotation_width",
                                        clear_grazing_overlaps=True))["report"]
         self.assertEqual(report["n_instances"], 307)
         self.assertEqual(report["n_crossings"], 414)
@@ -424,7 +425,8 @@ class TestReferenceNumbers(unittest.TestCase):
 
             def measure(order):
                 return engine.run(Settings(
-                    scene_path=str(blind), clear_grazing_overlaps=True,
+                    scene_path=str(blind), radius_source="annotation_width",
+                    clear_grazing_overlaps=True,
                     undecided_order=order))["report"]
 
             compact = measure("compact")

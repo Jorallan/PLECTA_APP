@@ -81,8 +81,8 @@ Ten, all independent, plus the three paths above:
 
 | | |
 |---|---|
-| **Filament radius** | half the annotated width, or one fixed radius |
-| **Radius (px)** | the fixed value, and the fallback for any instance with no annotated width |
+| **Filament radius** | the FWHM measured off the image (the default, and taken as the diameter), half the annotated width, or one fixed radius |
+| **Radius (px)** | the fixed value, and the fallback for any instance with no width |
 | **Crossing merge distance** | intersection hits closer than this are one crossing |
 | **Image evidence** | decide over/under from occlusion, or abstain everywhere |
 | **Abstention threshold** | how strong the evidence margin has to be before a side is claimed |

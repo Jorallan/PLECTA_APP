@@ -111,7 +111,9 @@ def _sample_report() -> set:
                         "width_px": 12.0}]}
         path = Path(folder) / "scene_centerlines.json"
         path.write_text(json.dumps(payload), encoding="utf-8")
-        report = Engine().run(Settings(scene_path=str(path)))["report"]
+        # an annotation with no image beside it: the annotated width
+        report = Engine().run(Settings(scene_path=str(path),
+                                       radius_source="annotation_width"))["report"]
     return set(report)
 
 
