@@ -3,7 +3,9 @@
  * What is left here is the sequence a session actually follows -- load a
  * scene, reconstruct it, show it, write it out -- plus the one place every
  * listener is attached. The panels that hang off that sequence own themselves:
- * controls.js, presets.js, grouping.js, inspector.js, views.js.
+ * controls.js, presets.js, grouping.js, inspector.js, views.js. An extension
+ * the server names is loaded at boot and hangs on the seams extensions.js
+ * lists; `run`, `annotate` and `renderSem` are exported for it to build on.
  */
 import { $, state, setStatus, setBusy, api, post, formatLength } from "./core.js";
 import { projection, depth, resem, applyPanes, applyLayerFocus,
@@ -11,6 +13,7 @@ import { projection, depth, resem, applyPanes, applyLayerFocus,
 import * as controls from "./controls.js";
 import * as presets from "./presets.js";
 import * as grouping from "./grouping.js";
+import * as extensions from "./extensions.js";
 import { makeInspectable, applyPickMode, clearSelection, setHighlight,
          showInspector } from "./inspector.js";
 
@@ -56,7 +59,7 @@ async function loadScene() {
 
 /* -- run ------------------------------------------------------------------ */
 
-function annotate(result) {
+export function annotate(result) {
   let zMin = Infinity, zMax = -Infinity, layerMax = 0, levelMax = 0;
   const levelOf = new Map();
   for (const record of result.instances) {
@@ -87,6 +90,7 @@ function annotate(result) {
     }
   }
   result._crossingsOf = byInstance;
+  extensions.call("annotate", result);
   return result;
 }
 
@@ -97,7 +101,7 @@ function maybeRun() {
   state.autoTimer = setTimeout(() => run(), 120);
 }
 
-async function run() {
+export async function run() {
   if (state.busy || !state.settings.scene_path) return;
   state.busy = true;
   $("#run").disabled = true;
@@ -117,6 +121,7 @@ async function run() {
     depth.setResult(result);
     syncLayerBar(result);
     renderReport(result);
+    extensions.call("result", result);
     const wall = ((performance.now() - started) / 1000).toFixed(2);
     $("#timing").textContent =
       `${result.report.total_s.toFixed(2)} s compute, ${wall} s round trip`;
@@ -201,17 +206,19 @@ async function tuneSem() {
   }
 }
 
-async function renderSem() {
+export async function renderSem() {
   if (!state.result) { setStatus("run a reconstruction first", "error"); return; }
   const button = $("#sem-render");
   button.disabled = true;
   setBusy(true);
   setStatus("re-rendering…", "busy");
   try {
+    const body = { settings: state.settings, render: renderParams() };
+    extensions.call("renderRequest", body);
     const response = await fetch("/api/render", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ settings: state.settings, render: renderParams() }),
+      body: JSON.stringify(body),
     });
     if (!response.ok) throw new Error((await response.json()).error || response.statusText);
     const metrics = JSON.parse(response.headers.get("X-Resem-Metrics") || "{}");
@@ -223,9 +230,10 @@ async function renderSem() {
     resem.syncView(projection.view);
     // after a tune, r is an in-sample fit: show the untuned score beside it
     const untuned = state.untunedMetrics;
-    $("#sem-metrics").textContent = metrics.pearson_r === undefined ? ""
+    const text = metrics.pearson_r === undefined ? ""
       : `vs input:  r ${metrics.pearson_r}   RMSE ${metrics.rmse}   MAE ${metrics.mae}`
         + (untuned ? `    (untuned r ${untuned.pearson_r} — tuned r is an in-sample fit)` : "");
+    $("#sem-metrics").textContent = extensions.pipe("semMetrics", text, metrics);
     setStatus("re-rendered");
   } catch (error) {
     setStatus(error.message, "error");
@@ -268,12 +276,14 @@ $("#run").addEventListener("click", run);
 $("#sem-render").addEventListener("click", renderSem);
 $("#sem-tune").addEventListener("click", tuneSem);
 $("#export").addEventListener("click", exportFiles);
-for (const box of document.querySelectorAll(".pane-toggle")) {
-  box.addEventListener("change", () => {
-    applyPanes();
-    if (box.value === "paneSem" && box.checked && !state.semUrl) renderSem();
-  });
-}
+// one listener for every pane toggle, including those an extension adds later
+document.addEventListener("change", (event) => {
+  const box = event.target;
+  if (!(box instanceof HTMLInputElement) || !box.classList.contains("pane-toggle")) return;
+  applyPanes();
+  if (box.value === "paneSem" && box.checked && !state.semUrl) renderSem();
+  extensions.call("paneToggled", box);
+});
 
 // display-only controls: they touch the views and nothing else
 $("#show-image").addEventListener("change", (e) => projection.setOptions({ showImage: e.target.checked }));
@@ -311,6 +321,7 @@ window.addEventListener("keydown", (event) => {
     const info = await api("/api/catalog");
     state.catalog = info.catalog;
     state.settings = { ...info.defaults };
+    await extensions.load(info);
     controls.build({
       // a path is only worth acting on once it names something loadable
       onPath: async () => { if (state.settings.scene_path) await loadScene(); },

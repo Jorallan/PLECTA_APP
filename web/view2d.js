@@ -54,6 +54,9 @@ export class ProjectionView {
     // per-instance bounding boxes, rebuilt with the result: instance picking
     // rejects on these before it measures anything
     this._boxes = null;
+    // what an extension draws on top: `(ctx, view)`, called after the
+    // crossings inside the world transform, so image coordinates apply
+    this.overlays = [];
     // set by the controller to mirror pan/zoom into the other 2-D pane, so a
     // comparison is always of the same region at the same magnification
     this.onView = null;
@@ -140,6 +143,26 @@ export class ProjectionView {
       if (distance < bestDistance) {
         bestDistance = distance;
         best = crossing;
+      }
+    }
+    return best;
+  }
+
+  /** Of the given `{x, y, hit}` points, in image coordinates, the `hit`
+   *  nearest a screen point, or null: how an extension picks what it draws. */
+  pickNearest(points, clientX, clientY, radiusPx = 14) {
+    const rect = this.canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    let best = null;
+    let bestDistance = radiusPx;
+    for (const point of points) {
+      const sx = point.x * this.view.scale + this.view.x;
+      const sy = point.y * this.view.scale + this.view.y;
+      const distance = Math.hypot(sx - px, sy - py);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = point.hit;
       }
     }
     return best;
@@ -335,6 +358,7 @@ export class ProjectionView {
         ctx.stroke();
       }
     }
+    for (const overlay of this.overlays) overlay(ctx, this);
     ctx.restore();
     this._drawScaleBar(ctx, box);
   }

@@ -4,6 +4,31 @@ Local-first and deliberately boring: threaded `http.server` bound to 127.0.0.1,
 no framework, no build step, no writes outside the folder the user names. Runs
 are synchronous -- the whole pipeline is fast enough that a job queue would be
 more machinery than the work it manages.
+
+Extending the server
+--------------------
+Another app can run this one with more in it, without copying it. Before
+`serve()` is called it registers what it adds, through `extend()` or by
+writing to the registries directly; nothing here changes until it does, and
+a server with nothing registered answers exactly as before.
+
+* `GET_ROUTES` / `POST_ROUTES` -- the whole API surface, path -> handler. A
+  GET handler takes the parsed query, a POST handler the decoded JSON body;
+  both return a dict (sent as JSON) or a `Raw` (an image with headers).
+  `NotFound` becomes a 404, any other exception a 400 with its trace.
+* `STATIC_MOUNTS` -- URL prefix -> folder, served before the app's own
+  `web/`, so an extension's page modules live under their own prefix.
+* `WEB_EXTENSIONS` -- module URLs the page imports at boot (`/api/catalog`
+  carries them as `web_extensions`, only when there are any); each module's
+  `install(info)` runs before the page builds its controls. `web/extensions.js`
+  says what the page lets a module hook into.
+* `RENDER_FILTERS` -- `(result, payload) -> result`, applied in order to the
+  finished reconstruction before `/api/render` and the re-SEM export draw it.
+  A filter that changes anything returns a copy: the result it is handed is
+  the engine's cached one.
+* `EXPORT_DIR` -- where `/api/export` writes when the request names no folder.
+* `result_and_scene(payload)` -- a finished run and its scene under the
+  server's lock, for a route of its own that builds on the reconstruction.
 """
 from __future__ import annotations
 
@@ -14,7 +39,7 @@ import traceback
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Dict, NamedTuple
+from typing import Any, Callable, Dict, List, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
 from . import presets
@@ -35,9 +60,36 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8",
                  ".png": "image/png",
                  ".svg": "image/svg+xml"}
 
+# -- the extension registries (see the module docstring) -------------------
+STATIC_MOUNTS: Dict[str, Path] = {}
+WEB_EXTENSIONS: List[str] = []
+RENDER_FILTERS: List[Callable[[dict, Dict[str, Any]], dict]] = []
+EXPORT_DIR = ROOT / "exports"
+
 _engine = Engine()
 _lock = threading.Lock()
 _image_cache: Dict[str, bytes] = {}
+
+
+def extend(*, get: Dict[str, Callable] | None = None,
+           post: Dict[str, Callable] | None = None,
+           static: Dict[str, Path] | None = None,
+           web: List[str] | None = None,
+           render_filter: Callable[[dict, Dict[str, Any]], dict] | None = None,
+           export_dir: Path | None = None) -> None:
+    """Register what another app adds to this server, in one call."""
+    GET_ROUTES.update(get or {})
+    POST_ROUTES.update(post or {})
+    for prefix, folder in (static or {}).items():
+        STATIC_MOUNTS["/" + prefix.strip("/")] = Path(folder)
+    for url in web or []:
+        if url not in WEB_EXTENSIONS:
+            WEB_EXTENSIONS.append(url)
+    if render_filter is not None:
+        RENDER_FILTERS.append(render_filter)
+    if export_dir is not None:
+        global EXPORT_DIR
+        EXPORT_DIR = Path(export_dir)
 
 
 class NotFound(Exception):
@@ -163,7 +215,7 @@ def _pick(kind: str, start: str = "") -> dict:
     return {"path": str(Path(chosen)) if chosen else None}
 
 
-def _result_and_scene(payload: Dict[str, Any]) -> tuple:
+def result_and_scene(payload: Dict[str, Any]) -> tuple:
     """A finished run and the scene it came from, under one lock."""
     settings = coerce(payload.get("settings"))
     with _lock:
@@ -182,7 +234,9 @@ def _render_png(payload: Dict[str, Any]) -> tuple:
     from PIL import Image
 
     params = render_sem.RenderParams(**_render_fields(payload))
-    result, scene = _result_and_scene(payload)
+    result, scene = result_and_scene(payload)
+    for render_filter in RENDER_FILTERS:
+        result = render_filter(result, payload)
     reference = (scene_io.read_gray(scene.image_path)
                  if scene.image_path is not None else None)
     image = render_sem.render(result, params, reference=reference)
@@ -200,7 +254,7 @@ def _tune(payload: Dict[str, Any]) -> dict:
     correlation is an in-sample fit of the appearance model and no longer an
     independent check on the reconstruction.
     """
-    result, scene = _result_and_scene(payload)
+    result, scene = result_and_scene(payload)
     if scene.image_path is None:
         raise ValueError("tuning needs a registered grayscale to fit against")
     reference = scene_io.read_gray(scene.image_path)
@@ -225,7 +279,7 @@ def _render_fields(payload: Dict[str, Any]) -> Dict[str, Any]:
 def _export(payload: Dict[str, Any]) -> dict:
     settings = coerce(payload.get("settings"))
     formats = [str(f) for f in payload.get("formats") or ["json"]]
-    out_dir = Path(payload.get("out_dir") or (ROOT / "exports")).expanduser()
+    out_dir = Path(payload.get("out_dir") or EXPORT_DIR).expanduser()
     out_dir.mkdir(parents=True, exist_ok=True)
     n_theta = max(3, min(32, int(payload.get("tube_sides") or 12)))
     with _lock:
@@ -279,7 +333,10 @@ def _scene_of(query: Dict[str, list]) -> scene_io.Scene:
 
 def _catalog(_query) -> dict:
     return {"version": APP_VERSION, "catalog": CATALOG,
-            "defaults": Settings().to_dict()}
+            "defaults": Settings().to_dict(),
+            # only when something is registered, so the answer a bare server
+            # gives is exactly what it was
+            **({"web_extensions": list(WEB_EXTENSIONS)} if WEB_EXTENSIONS else {})}
 
 
 def _scene(query) -> dict:
@@ -410,9 +467,13 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length).decode("utf-8"))
 
     def _static(self, path: str) -> None:
-        relative = "index.html" if path in ("/", "") else path.lstrip("/")
-        target = (WEB_ROOT / relative).resolve()
-        if WEB_ROOT.resolve() not in target.parents or not target.is_file():
+        root, relative = WEB_ROOT, "index.html" if path in ("/", "") else path.lstrip("/")
+        for prefix, folder in STATIC_MOUNTS.items():
+            if path == prefix or path.startswith(prefix + "/"):
+                root, relative = folder, path[len(prefix):].lstrip("/")
+                break
+        target = (root / relative).resolve()
+        if root.resolve() not in target.parents or not target.is_file():
             self._send(404, b"not found", "text/plain; charset=utf-8")
             return
         self._send(200, target.read_bytes(),

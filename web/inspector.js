@@ -4,60 +4,113 @@
  * markers are drawn, a whole filament when they are not. Everything shown is
  * read off the result already in hand -- no request, and nothing the
  * reconstruction did not already decide.
+ *
+ * Each pickable kind is one entry of a table, and an extension may put its
+ * own in front (`pickKinds`). A kind says when it owns the pointer, how a view
+ * finds one of it under the pointer, how it becomes the selection, how it is
+ * explained, and how to tell whether a hit is the one already selected.
  */
 import { css, pairColour } from "./palette.js";
 import { $, state, formatLength } from "./core.js";
 import { setAll } from "./views.js";
 
 /** One row of a panel: a label, a value, and how alarmed to be about it. */
-const row = (label, value, cls = "") =>
+export const row = (label, value, cls = "") =>
   `<div class="row"><span>${label}</span><b class="${cls}">${value}</b></div>`;
 
-/** Show a finished panel beside the pointer. Both inspectors end this way. */
-function present(node, html, x, y, pinned) {
+/** Show a finished panel beside the pointer. Every inspector ends this way. */
+export function present(node, html, x, y, pinned) {
   node.innerHTML = html;
   node.classList.remove("hidden");
   node.classList.toggle("pinned", pinned);
   placeInspector(node, x, y);
 }
 
+/** Kinds of thing the pointer can pick, an extension's first: the first whose
+ *  `active()` says yes owns the pointer. Each is
+ *
+ *    { label, title,                 the #pick-mode text and its tooltip
+ *      active(),                     whether this kind is what the pointer picks now
+ *      probe(view, clientX, clientY) the hit under the pointer in one view, or null
+ *      select(hit, pinned),          make it (or null) the shared selection
+ *      show(hit, clientX, clientY, pinned)   explain it beside the pointer
+ *      selected(),                   whether a selection of this kind exists
+ *      unchanged(hit),               whether a hover hit is the current selection
+ *      pinnedSame(hit),              whether a click hit is the pinned selection
+ *      clear() }                     drop this kind's own state, views untouched
+ *
+ *  `select(null)` of the built-in kinds clears every kind's state, so one
+ *  selection exists at a time whatever kind it is. */
+export const pickKinds = [];
+
+/** More rows for the filament inspector: `(record, line)`, called after the
+ *  built-in rows, where `line(label, value, cls)` adds one. */
+export const instanceLines = [];
+
+const CROSSING = {
+  label: "hover: crossings",
+  title: "untick crossings and grazing to inspect whole filaments instead",
+  active: () => $("#show-crossings").checked || $("#show-grazing").checked,
+  probe: (view, x, y) => view.pick(x, y),
+  select: (hit, pinned) => setHighlight(hit, pinned),
+  show: (hit, x, y, pinned) => showInspector(hit, x, y, pinned),
+  selected: () => Boolean(state.pick),
+  unchanged: (hit) => hit === state.pick,
+  pinnedSame: (hit) => state.pick && hit.i === state.pick.i && hit.j === state.pick.j
+    && hit.x === state.pick.x && hit.y === state.pick.y,
+  clear: () => { state.pick = null; },
+};
+
+const INSTANCE = {
+  label: "hover: filaments",
+  title: "tick crossings to go back to inspecting crossings",
+  active: () => $("#show-instances").checked,
+  // both 2-D and 3-D can pick a filament; the re-SEM pane draws no overlays,
+  // so its pick finds nothing, which is the right answer there
+  probe: (view, x, y) => (view.pickInstance ? view.pickInstance(x, y) : null),
+  select: (hit, pinned) => setInstance(hit, pinned),
+  show: (hit, x, y, pinned) => showInstanceInspector(hit, x, y, pinned),
+  selected: () => state.instance !== null,
+  unchanged: (hit) => (hit ? hit.id : null) === state.instance,
+  pinnedSame: (hit) => hit.id === state.instance,
+  clear: () => { state.instance = null; },
+};
+
+const allKinds = () => [...pickKinds, CROSSING, INSTANCE];
+
 /** What the pointer picks follows what is on screen: crossing markers while
  *  they are drawn, whole filaments when they are not. Picking something
  *  invisible would be a trap, and picking both at once an ambiguity. */
-function pickMode() {
-  if ($("#show-crossings").checked || $("#show-grazing").checked) return "crossing";
-  if ($("#show-instances").checked) return "instance";
-  return "none";
+function pickKind() {
+  return allKinds().find((kind) => kind.active()) || null;
 }
 
 export function applyPickMode() {
-  const mode = pickMode();
+  const kind = pickKind();
   const node = $("#pick-mode");
-  node.textContent = mode === "crossing" ? "hover: crossings"
-    : mode === "instance" ? "hover: filaments" : "hover: nothing drawn";
-  node.title = mode === "crossing"
-    ? "untick crossings and grazing to inspect whole filaments instead"
-    : mode === "instance"
-      ? "tick crossings to go back to inspecting crossings"
-      : "nothing is drawn to pick";
+  node.textContent = kind ? kind.label : "hover: nothing drawn";
+  node.title = kind ? kind.title : "nothing is drawn to pick";
   // a selection of the kind that just stopped being pickable has to go, or it
   // stays lit with nothing left to release it
-  if ((state.pick && mode !== "crossing")
-      || (state.instance !== null && mode !== "instance")) clearSelection();
+  if (allKinds().some((other) => other !== kind && other.selected())) clearSelection();
+}
+
+function clearKinds() {
+  for (const kind of allKinds()) kind.clear();
 }
 
 /** Hovering explores, clicking pins. Both views share one selection, so a
  *  crossing picked in the projection lights up in the depth view too. */
 export function setHighlight(crossing, pinned = false) {
+  clearKinds();
   state.pick = crossing;
-  state.instance = null;
   state.pinned = pinned && Boolean(crossing);
   setAll({ highlight: crossing, instance: null });
 }
 
 /** The same selection, for one whole filament rather than one crossing. */
 function setInstance(record, pinned = false) {
-  state.pick = null;
+  clearKinds();
   state.instance = record ? record.id : null;
   state.pinned = pinned && Boolean(record);
   setAll({ highlight: null, instance: state.instance });
@@ -75,7 +128,7 @@ function relatedCount(crossing) {
 
 /** A rod number written in the colour its rod is drawn in, so "rod 100 is on
  *  top of rod 150" can be read straight off the picture. */
-function rodNumber(crossing, id) {
+export function rodNumber(crossing, id) {
   const colour = pairColour(crossing, id);
   return colour === null ? `${id}`
     : `<span class="rod" style="color:${css(colour)}">${id}</span>`;
@@ -213,6 +266,7 @@ function showInstanceInspector(record, x, y, pinned) {
   if (facts.undecided) line("undecided", `${facts.undecided}`, "abstain");
   if (facts.grazing) line("grazing overlaps", `${facts.grazing}`);
   line("touches", `${facts.neighbours} filament${facts.neighbours === 1 ? "" : "s"}`);
+  for (const more of instanceLines) more(record, line);
 
   // stack level and K get confused constantly; say which is which right where
   // the two numbers are sitting side by side
@@ -231,46 +285,31 @@ function showInstanceInspector(record, x, y, pinned) {
 
 /** Wire one view's canvas to the shared selection. */
 export function makeInspectable(view, canvas) {
-  // both 2-D and 3-D can pick a filament; the re-SEM pane draws no overlays,
-  // so its pick finds nothing, which is the right answer there
-  const probe = (event) => (pickMode() === "instance"
-    ? (view.pickInstance ? view.pickInstance(event.clientX, event.clientY) : null)
-    : view.pick(event.clientX, event.clientY));
-  const select = (hit, pinned) => (pickMode() === "instance"
-    ? setInstance(hit, pinned) : setHighlight(hit, pinned));
-  const show = (hit, event, pinned) => {
-    if (pickMode() === "instance") {
-      showInstanceInspector(hit, event.clientX, event.clientY, pinned);
-    } else {
-      showInspector(hit, event.clientX, event.clientY, pinned);
-    }
-  };
-  const unchanged = (hit) => (pickMode() === "instance"
-    ? (hit ? hit.id : null) === state.instance
-    : hit === state.pick);
+  // with nothing drawn to pick, the pointer picks as it did for crossings:
+  // the view's own pick, which finds nothing, and a hover that clears
+  const kindNow = () => pickKind() || CROSSING;
+  const probe = (event) => kindNow().probe(view, event.clientX, event.clientY);
 
   canvas.addEventListener("pointermove", (event) => {
     if (event.buttons) return;                 // do not fight a drag
     if (state.pinned) return;
+    const kind = kindNow();
     const hit = probe(event);
-    if (!unchanged(hit)) select(hit, false);
-    show(hit, event, false);
+    if (!kind.unchanged(hit)) kind.select(hit, false);
+    kind.show(hit, event.clientX, event.clientY, false);
   });
   canvas.addEventListener("pointerleave", () => {
     if (state.pinned) return;
-    select(null, false);
+    kindNow().select(null, false);
     showInspector(null);
   });
   canvas.addEventListener("click", (event) => {
+    const kind = kindNow();
     const hit = probe(event);
     if (!hit) { clearSelection(); return; }
-    const pinnedSame = pickMode() === "instance"
-      ? hit.id === state.instance
-      : state.pick && hit.i === state.pick.i && hit.j === state.pick.j
-        && hit.x === state.pick.x && hit.y === state.pick.y;
-    if (pinnedSame && state.pinned) { clearSelection(); return; }
-    select(hit, true);
-    show(hit, event, true);
+    if (kind.pinnedSame(hit) && state.pinned) { clearSelection(); return; }
+    kind.select(hit, true);
+    kind.show(hit, event.clientX, event.clientY, true);
   });
 }
 
