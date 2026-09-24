@@ -18,6 +18,9 @@ projection.emptyText = ["no scene loaded",
                        "choose your instances under Scene, then Reconstruct"];
 resem.emptyText = ["not re-rendered yet",
                    "reconstruct, then press render in this pane"];
+/** Every view whose layout follows the pane grid. An extension pushes the
+ *  views of the panes it adds, and they are laid out again with the rest. */
+export const layoutViews = [projection, resem, depth];
 
 let syncing = false;
 const link = (to) => (view) => {
@@ -66,8 +69,6 @@ export function applyPanes() {
   if (!on.length) { boxes[0].checked = true; return applyPanes(); }
   for (const box of boxes) $(`#${box.value}`).classList.toggle("hidden", !box.checked);
   $("#panes").dataset.count = String(on.length);
-  projection.invalidate();
-  resem.invalidate();
-  depth.invalidate();
+  for (const view of layoutViews) view.invalidate();
 }
 

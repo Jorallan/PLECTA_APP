@@ -57,12 +57,12 @@ export const pairB = () => PAIR[1];
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-function instanceColour(id) {
+export function instanceColour(id) {
   return INSTANCE[(Math.abs(Number(id)) * 7 + Math.floor(Math.abs(Number(id)) / 10)) % INSTANCE.length];
 }
 
 /** Continuous ramp over the depth palette; `t` is clamped to [0, 1]. */
-function depthColour(t) {
+export function depthColour(t) {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 0));
   const scaled = clamped * (DEPTH.length - 1);
   const low = Math.floor(scaled);
@@ -75,7 +75,14 @@ function depthColour(t) {
   ];
 }
 
+/** Colour modes an extension adds: name -> (record, extent) => [r, g, b], the
+ *  name being the value of the <option> it appends to the colour select. Both
+ *  views ask here before the built-in modes. */
+export const colourModes = new Map();
+
 export function colourFor(record, mode, extent) {
+  const added = colourModes.get(mode);
+  if (added) return added(record, extent);
   if (mode === "grey") {
     // one material, faintly varied per instance so touching tubes still read
     // as separate objects under the same lighting

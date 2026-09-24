@@ -284,7 +284,7 @@ class Camera {
 /** Height of a filament where it passes (x, y): its profile at the nearest
  *  centreline point under the bending height model, its one height
  *  otherwise. */
-function heightAt(record, x, y) {
+export function heightAt(record, x, y) {
   const profile = record.z_profile;
   if (!profile) return record.z;
   let best = 0;
@@ -360,6 +360,13 @@ export class DepthView {
     this.markBuffers = { at: gl.createBuffer(), tint: gl.createBuffer(),
                          size: gl.createBuffer() };
     this.marks = { count: 0, points: [] };
+    // more markers, from an extension: each source is `(view) => [marker]`
+    // with a marker `{x, y, z, lift, kind, hit, tint: [r, g, b], size}` in
+    // image coordinates (y unflipped) and screen-pixel size; `pick` finds a
+    // marker by its `kind`. `markKeys` names the options whose change
+    // rebuilds the markers; a source adds the options it reads.
+    this.markSources = [];
+    this.markKeys = ["highlight", "showCrossings", "showGrazing"];
     // centreline points flattened for filament picking, rebuilt with the
     // result; independent of tube sides and colour, so a rebuild for either
     // of those must not throw it away
@@ -524,7 +531,7 @@ export class DepthView {
     // compare, do not just detect the key: filament hover re-sends
     // `highlight: null` on every pointer move, and rebuilding the marker
     // buffers sixty times a second for an unchanged null is pure waste
-    const remark = ["highlight", "showCrossings", "showGrazing"]
+    const remark = this.markKeys
       .some((key) => key in patch && patch[key] !== this.options[key]);
     Object.assign(this.options, patch);
     if (this.result && this.ready) {
@@ -581,7 +588,8 @@ export class DepthView {
       const top = Math.max(zi, zj);
       const lift = (radius.get(zi > zj ? crossing.i : crossing.j) ?? 4) + 2;
       // the marker rides just above the upper rod, so it is not buried in it
-      const point = { x: crossing.x, y: -crossing.y, z: top, lift, crossing };
+      const point = { x: crossing.x, y: -crossing.y, z: top, lift,
+                      kind: "crossing", hit: crossing };
       points.push(point);
       at.push(crossing.x, -crossing.y, top);
       const focus = focusOf(crossing, this.options.highlight);
@@ -602,6 +610,15 @@ export class DepthView {
       tint.push(colour[0] * dim, colour[1] * dim, colour[2] * dim);
       size.push(focus === "picked" ? 20 : focus === "related" ? 15
                 : crossing.flipped ? 11 : 6);
+    }
+    for (const source of this.markSources) {
+      for (const marker of source(this)) {
+        points.push({ x: marker.x, y: -marker.y, z: marker.z, lift: marker.lift,
+                      kind: marker.kind, hit: marker.hit });
+        at.push(marker.x, -marker.y, marker.z);
+        tint.push(marker.tint[0], marker.tint[1], marker.tint[2]);
+        size.push(marker.size);
+      }
     }
     this.marks = { count: points.length, points };
     gl.bindVertexArray(this.markVao);
@@ -644,8 +661,9 @@ export class DepthView {
   }
 
   /** The crossing nearest a screen point, or null. Same projection the frame
-   *  used, so what looks nearest is what is returned. */
-  pick(clientX, clientY, radiusPx = 16) {
+   *  used, so what looks nearest is what is returned. `kind` picks among an
+   *  extension's markers instead. */
+  pick(clientX, clientY, radiusPx = 16, kind = "crossing") {
     if (!this.ready || !this.marks.count || !this._viewProjection) return null;
     const rect = this.canvas.getBoundingClientRect();
     const px = clientX - rect.left;
@@ -653,6 +671,7 @@ export class DepthView {
     let best = null;
     let bestDistance = radiusPx;
     for (const point of this.marks.points) {
+      if (point.kind !== kind) continue;
       const m = this._viewProjection;
       const z = point.z * this.options.zScale;
       const w = m[3] * point.x + m[7] * point.y + m[11] * z + m[15];
@@ -664,7 +683,7 @@ export class DepthView {
       const distance = Math.hypot(sx - px, sy - py);
       if (distance < bestDistance) {
         bestDistance = distance;
-        best = point.crossing;
+        best = point.hit;
       }
     }
     return best;
