@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import unittest
 from dataclasses import fields
 from pathlib import Path
@@ -24,9 +25,13 @@ QUOTED_CONSTANTS = {
 }
 
 ROOT = Path(__file__).resolve().parent.parent
-# Both live in the gitignored `docs/`, so neither exists in a fresh clone.
-DOC = ROOT / "docs" / "PARAMETERS.md"
-GENERATOR = ROOT / "docs" / "generate_parameter_reference.py"
+# Both live outside the repository, with the rest of the documentation, in
+# the reports folder beside this checkout (C:\Repos\reports\plecta_app;
+# PLECTA_REPORTS names another reports folder), so neither exists in a fresh
+# clone.
+REPORTS = Path(os.environ.get("PLECTA_REPORTS", ROOT.parent / "reports"))
+DOC = REPORTS / "plecta_app" / "parameters.md"
+GENERATOR = REPORTS / "plecta_app" / "tools" / "generate_parameter_reference.py"
 
 
 class TestReferenceCoverage(unittest.TestCase):
@@ -59,7 +64,7 @@ class TestReferenceCoverage(unittest.TestCase):
     def test_fixed_constants_quote_the_live_values(self):
         """The numbers in the document must be the numbers PLECTA is using.
 
-        These rows are prose, rendered verbatim into `docs/PARAMETERS.md` and
+        These rows are prose, rendered verbatim into `parameters.md` and
         pinned there byte-for-byte — so a stale number is enforced as correct
         rather than caught. This is the check that fails instead, naming the
         constant that moved.
@@ -80,18 +85,16 @@ class TestReferenceCoverage(unittest.TestCase):
         """Build the document in memory and compare, without writing to disk.
 
         Running the generator here would make the test pass by rewriting the
-        very file it is checking. Skipped where `docs/` was never checked out.
+        very file it is checking. Skipped where the reports folder is absent.
         """
         if not GENERATOR.is_file():
-            self.skipTest("docs/ is gitignored; the generator is not in this tree")
-        self.assertTrue(DOC.is_file(),
-                        "run docs/generate_parameter_reference.py")
+            self.skipTest(f"no documentation generator at {GENERATOR}")
+        self.assertTrue(DOC.is_file(), f"run {GENERATOR}")
         spec = importlib.util.spec_from_file_location("_gen", GENERATOR)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         self.assertEqual(DOC.read_text(encoding="utf-8"), module.build(),
-                         "docs/PARAMETERS.md is stale: run "
-                         "docs/generate_parameter_reference.py")
+                         f"{DOC} is stale: run {GENERATOR}")
         for entry in CATALOG:
             self.assertIn(f"`{entry['name']}`", DOC.read_text(encoding="utf-8"),
                           f"{entry['name']} is missing from the document")

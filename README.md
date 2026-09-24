@@ -54,7 +54,7 @@ abstains and the vertical order is a tie-break, not a measurement.
 
 ## The knobs that matter
 
-Seventeen parameters in all, every one described in `docs/PARAMETERS.md`.
+Seventeen parameters in all, every one described in `C:\Repos\reports\plecta_app\parameters.md`.
 These decide the result:
 
 | knob | default | what it does |
@@ -122,11 +122,12 @@ absent; set `PLECTA_APP_SCENE` to point it elsewhere.
 
 ## Documents
 
-`docs/` is gitignored and local: `METHOD.html` (what is computed, with
-figures), `BENDING_METHOD.html` (the bending option), `ARCHITECTURE.html` (how
-the code is laid out), `VERIFICATION.md` (what was measured) and
-`PARAMETERS.md`, which `python docs/generate_parameter_reference.py` writes
-from the code and `tests/test_reference.py` checks is current.
+The documents are local, in `C:\Repos\reports`: `plecta\method.html` and
+`plecta_app\guide.html` (what is computed, with figures), `plecta\bending.html`
+(the bending option), `plecta_app\architecture.html` (how the code is laid
+out), `plecta_app\verification.md` (what was measured) and
+`plecta_app\parameters.md`, which `plecta_app\tools\generate_parameter_reference.py`
+writes from the code and `tests/test_reference.py` checks is current.
 
 ## Layout
 

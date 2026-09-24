@@ -51,7 +51,7 @@ class Settings:
     clear_grazing_overlaps: bool = False
     undecided_order: str = "compact"
     ordering: str = "hybrid"          # or "exact" -- see DepthParams.ordering
-    # -- bending option -- (PLECTA's plecta/bending.py and BENDING.md); the
+    # -- bending option -- (PLECTA's plecta/bending.py; C:/Repos/reports/plecta/bending.html); the
     # two numbers are inert unless height_model is "bending"
     height_model: str = "compact_stack"   # or "bending"
     bend_rho: float = 8.09                # (10,10) rope value; PLECTA's default
