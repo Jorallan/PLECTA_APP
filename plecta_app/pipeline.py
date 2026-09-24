@@ -1,13 +1,16 @@
 """Six stages, cached on what each one actually depends on.
 
     scene -> densify -> crossings -> radii -> evidence -> decision (order,
-    layers, metric z)
+    layers, metric z: flat, or bent under the bending option)
 
-Only the first five are expensive; they are memoised on a digest of exactly the
-inputs that change them, so moving the abstention threshold or the contact gap
-re-runs milliseconds of work rather than the whole scene. The decision stage is
-always recomputed from the cached evidence scores, which keeps it impossible for
-the displayed order to be stale with respect to the displayed evidence.
+The scene, the densified centrelines, the crossings, the evidence and the
+grazing pairs are memoised on a digest of exactly the inputs that change them,
+so moving the abstention threshold or the contact gap does not re-measure the
+image evidence. The radii are resolved on every run: under the default
+`sem_fwhm` that re-measures the width off the image, which is most of a
+re-run's time. The decision stage is always recomputed from the cached evidence
+scores, which keeps it impossible for the displayed order to be stale with
+respect to the displayed evidence.
 """
 from __future__ import annotations
 

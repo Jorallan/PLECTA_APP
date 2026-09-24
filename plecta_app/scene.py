@@ -280,8 +280,8 @@ def _load_mask(path: Path, mask: Optional[np.ndarray] = None) -> Scene:
     if tuned_note:
         scene.notes.append(f"grouping used the tuned configuration {tuned_note}"
                            " — not the frozen release parameters")
-    scene.notes.append("no annotated widths: set a fixed radius, or the default "
-                       "is used")
+    scene.notes.append("no annotated widths: the radius is measured off the "
+                       "image, or set a fixed one")
     return scene
 
 

@@ -40,10 +40,10 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
     ("n_precedence_cycles_raw", "evidence",
      "Groups of filaments whose RAW local calls cannot all be true at once — "
      "A over B, B over C, C over A — counted before the global order corrects "
-     "anything. Each instance carries one height, so 'above' has to be a "
-     "consistent ordering. Cycles are expected from noisy evidence; they are "
-     "counted rather than hidden, and `crossings[].cycle` says which group a "
-     "crossing belongs to."),
+     "anything. 'Above' has to be one consistent ordering, whichever height "
+     "model places the filaments afterwards. Cycles are expected from noisy "
+     "evidence; they are counted rather than hidden, and `crossings[].cycle` "
+     "says which group a crossing belongs to."),
     ("n_components", "structure",
      "Connected components of the graph of DECIDED relations. Filaments in "
      "different components have no evidence tying them together, so their "
@@ -76,7 +76,9 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
     ("metric_z_status", "depth",
      "How the heights were obtained. `compact_stack` is one bottom-up sweep — "
      "the lowest point of the feasible set; `no_edges` means nothing "
-     "overlapped at all."),
+     "overlapped at all; `bending` is the bending option's solve, and "
+     "`bending_failed:...` says it fell back to flat heights in the same "
+     "order."),
     ("ordering", "depth",
      "Which over/under solver ran: `hybrid`, which re-orders a whole connected "
      "component and can reverse a relation nothing contradicts, or `exact`, "

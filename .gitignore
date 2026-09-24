@@ -10,3 +10,6 @@ exports/
 # Working notes and private evaluation material, kept local deliberately.
 docs/
 .local/
+
+# Superseded local documents and outputs, zipped rather than deleted.
+archive/

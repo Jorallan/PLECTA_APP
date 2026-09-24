@@ -1,4 +1,5 @@
-/** Depth view: the solved planar instances swept into circular tubes (WebGL2).
+/** Depth view: the solved instances swept into circular tubes (WebGL2), each
+ * at its one height or, under the bending option, along its height profile.
  *
  * Display-only, like the projection view. Two things it deliberately does not
  * do: it never reallocates the drawing buffer unless the canvas actually

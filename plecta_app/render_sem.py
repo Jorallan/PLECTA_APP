@@ -29,8 +29,9 @@ approximation of a real mechanism:
 Every parameter is a rendering choice and lives in `RenderParams`. None of them
 can reach the reconstruction: this module only reads a finished result. The
 defaults were picked for visual agreement on the reference manual annotation
-(they maximise correlation with its SEM at r = 0.51); the reconstruction is
-never tuned to them, and `difference()` is reported, never optimised against.
+when its radius was half the annotated width (r = 0.51 against its SEM; 0.47
+at today's measured-width default); the reconstruction is never tuned to them,
+and `difference()` is reported, never optimised against.
 """
 from __future__ import annotations
 

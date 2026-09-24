@@ -139,8 +139,8 @@ CATALOG: List[Dict[str, Any]] = [
              "the crossings, the evidence and everything 2-D are identical "
              "either way; only the heights change, and the gate then reads "
              "each filament where it meets its neighbour. On the reference "
-             "annotation the film reads 64 nm bent against 121 nm flat. "
-             "Every published number used `Flat`."},
+             "annotation, at the default radius, the film reads 79 nm bent "
+             "against 133 nm flat. Every published number used `Flat`."},
     {"name": "bend_rho", "kind": "number", "group": "Depth",
      "label": "Stiffness rho (diameters per diameter risen)",
      "min": 0.0, "max": 1000.0, "step": 0.5,
@@ -164,10 +164,10 @@ CATALOG: List[Dict[str, Any]] = [
      "help": "How far apart along a filament the heights are solved. A "
              "discretisation, not a physical quantity: a coarser chain cannot "
              "realise the tightest allowed ramp, so the film converges from "
-             "above -- on the reference annotation 60.8 nm at 1.5 px, 61.1 "
-             "at 3, 64.3 at 6 and 67.4 at 12, taking 27, 5.6, 1.3 and 0.4 s. "
-             "6 is the interactive compromise; 3 is within 0.5 % of the "
-             "converged value."},
+             "above -- on the reference annotation, at the default radius, "
+             "76.2 nm at 1.5 px, 76.8 at 3, 79.4 at 6 and 82.5 at 12, taking "
+             "32, 6.2, 1.4 and 0.5 s. 6 is the interactive compromise; 3 is "
+             "within 1 % of the 1.5 px value."},
     # -- end bending option --
     {"name": "fixed_radius_px", "kind": "number", "group": "Geometry",
      "label": "Radius (px)", "min": 0.5, "max": 40.0, "step": 0.5,
@@ -201,8 +201,8 @@ CATALOG: List[Dict[str, Any]] = [
      "help": "PLECTA's depth stage constrains centreline CROSSINGS only, and "
              "that is the default. Two rods can overlap in projection without their axes ever "
              "crossing, and off those pairs stay free — the gate then REPORTS "
-             "the interpenetration that leaves (165 pairs on the reference "
-             "scene, measured 2026-08-23 at the default compact stacking). On, "
+             "the interpenetration that leaves (189 pairs on the reference "
+             "scene at the defaults, measured 2026-09-24). On, "
              "they are cleared too, as abstained pairs: clearance, no opinion "
              "about which is on top."},
     {"name": "undecided_order", "kind": "choice", "group": "Depth",
