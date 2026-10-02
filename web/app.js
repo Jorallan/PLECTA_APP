@@ -150,7 +150,17 @@ function renderReport(result) {
     ["K decided", r.n_layers, ""],
     ["stack levels", r.n_stack_levels, ""],
     ["thickness", formatLength(r.film_thickness_px), ""],
-    ["interpenetrating", violations, violations ? "bad" : ""],
+    // PLECTA's gate counts a pair closer in height than r_i + r_j where the
+    // two meet: the true distance of two axes that cross, but for a grazing
+    // pair, whose axes pass d apart, the tubes touch only below
+    // sqrt((r_i + r_j)^2 - d^2), so the count can include pairs that clear
+    // (on the reference annotation at the defaults, 189 counted, 170 that
+    // interpenetrate in 3-D)
+    ["interpenetrating", violations, violations ? "bad" : "",
+      violations ? "wrong: this should be empty. Counted as pairs closer in "
+        + "height than r_i + r_j where they meet: exact for crossings; a "
+        + "grazing pair passes d apart and its tubes touch only below "
+        + "√((r_i + r_j)² − d²), so some of these clear" : ""],
   ];
   // A stat that is only amber or only red says nothing to a reader who cannot
   // separate the two, so the mark carries it in shape as well as in colour and

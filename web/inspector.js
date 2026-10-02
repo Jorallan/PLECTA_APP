@@ -152,7 +152,7 @@ export function showInspector(crossing, x, y, pinned) {
 
   if (grazing) {
     line("kind", "grazing overlap");
-    line("evidence", "none possible", "abstain");
+    line("evidence", "none read", "abstain");
   } else {
     // the score is what decided and what weighted the ordering; p is a
     // monotone relabelling of it, uncalibrated (held-out ECE ~0.21) and
@@ -180,21 +180,31 @@ export function showInspector(crossing, x, y, pinned) {
   let verdict = "";
   if (crossing.flipped) {
     const kin = relatedCount(crossing);
+    // An exact maximum-weight order never reverses a relation that lies on no
+    // cycle; PLECTA solves a component exactly only up to 14 filaments
+    // (exact_max_nodes) and greedily above, so a flip off every cycle is the
+    // greedy order's, and "cheapest" is certain only in a small component.
     verdict = kin
       ? `<div class="verdict flip">Flipped. The local reading contradicts
          ${kin} other relation${kin === 1 ? "" : "s"} it is tangled with —
-         they cannot all be true with one height per filament, so the
-         cheapest set was reversed. The others are ringed in violet.</div>`
-      : `<div class="verdict flip">Flipped. No single cycle contains it: the
-         linear order for its component could not satisfy this relation
-         alongside the stronger ones around it.</div>`;
+         they cannot all be true with one height per filament, so the order
+         reversed the set it found cheapest (the cheapest for certain only
+         where at most 14 filaments are ordered together; more are ordered
+         greedily). The others are ringed in violet.</div>`
+      : `<div class="verdict flip">Flipped, though no cycle contains it, so
+         an exact order would have kept it: its component holds more than 14
+         filaments and is ordered greedily, and the greedy order reversed
+         it.</div>`;
   } else if (crossing.abstain && !grazing) {
     verdict = `<div class="verdict abstain">The evidence margin |s| fell
       below the decision threshold, so no side was claimed. The two rods
       are still separated in z.</div>`;
   } else if (grazing) {
     verdict = `<div class="verdict">These two overlap in projection without
-      their centrelines crossing, so there is no occlusion to read.</div>`;
+      their centrelines crossing, so there is no shared core where the
+      evidence is read, and nothing is asked of the image. Some such pairs are
+      crossings the 2-D pieces broke apart; PLECTA's grazing_evidence, not
+      offered here, reads them where the strokes come closest.</div>`;
   }
 
   present(node, `<h4>rods ${rodNumber(crossing, crossing.i)} × `
