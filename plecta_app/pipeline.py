@@ -1,7 +1,7 @@
 """Six stages, cached on what each one actually depends on.
 
     scene -> densify -> crossings -> radii -> evidence -> decision (order,
-    layers, metric z: flat, or bent under the bending option)
+    layers, metric z)
 
 The scene, the densified centrelines, the crossings, the evidence and the
 grazing pairs are memoised on a digest of exactly the inputs that change them,
@@ -11,12 +11,19 @@ image evidence. The radii are resolved on every run: under the default
 re-run's time. The decision stage is always recomputed from the cached evidence
 scores, which keeps it impossible for the displayed order to be stale with
 respect to the displayed evidence.
+
+The heights are the flat compact stack unless the settings are an extension's
+(`settings.extend`) whose `solve_heights` answers for them: it is handed the
+run so far as a `HeightStage`, and what it returns -- one height per filament
+and optionally a height per centreline point, its own gate, thickness, levels
+and report fields -- goes into the result in place of the flat model's.
 """
 from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from typing import Any, Callable, Dict, List, Tuple
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -25,6 +32,30 @@ from . import scene as scene_io
 from .settings import Settings
 
 _CACHE_ENTRIES = 6
+
+
+@dataclass(frozen=True)
+class HeightStage:
+    """The run so far, as a height model an extension adds is handed it
+    (`Settings.solve_heights`). Everything here was decided upstream: the
+    order is read, never changed, and `constrained` holds the very crossing
+    objects the result's records are written from, so a model can key what
+    it adds to a crossing by `id()`. `nm_per_px` is the run's scale, the
+    setting else the scene's, 0 where neither is known."""
+
+    scene: Any
+    params: Any
+    ids: List[int]
+    radii: Dict[int, float]
+    crossings: List[Any]
+    contacts: List[Any]
+    constrained: List[Any]
+    order: Dict[str, Any]
+    layers: Dict[int, int]
+    n_layers: int
+    levels: Dict[int, int]
+    n_levels: int
+    nm_per_px: float
 
 
 class _Cache:
@@ -233,69 +264,49 @@ class Engine:
             "levels",
             lambda: D.stack_levels(ids, constrained,
                                    order_position=order.get("position")))
-        # -- bending option -- (PLECTA's plecta/bending.py; the `height_model`
-        # setting). Off, this block is skipped and nothing below differs from
-        # before the option existed. The order above is read, never changed.
-        extent = None
-        profiles = {}
-        chains = None
-        if settings.height_model == "bending":
-            z, extent, z_status, bend = timed(
-                "metric_z",
-                lambda: D.bending.solve_bending_z(
-                    ids, constrained, scene.centrelines, radii, params,
-                    order.get("position") or {}, settings.bend_rho))
-            profiles = bend["profiles"]
-            chains = bend.get("chains") or None
-            order["height_model"] = "bending"
-            order["bend_rho"] = bend["rho"]
-            order["bend_min_radius_px"] = bend["min_radius_px"]
-            order["bend_sample_px"] = bend.get("sample_px")
-            # `assign_layers` and `stack_levels` count the ORDER: the longest
-            # chain of over/under relations. That is the right answer for a
-            # flat stack, where one relation is one layer, and the wrong one
-            # here, where a filament weaves through several. Slice by height
-            # instead, in whole filament diameters, each filament in the
-            # highest slab its profile reaches, and keep the ordering count
-            # beside it under its own name.
-            order["n_levels_from_order"] = int(n_levels)
-            diameter = 2.0 * float(np.median([radii.get(i, params.default_radius_px)
-                                              for i in ids])) or 1.0
-            top = {i: (extent[i][1] if i in extent else z.get(i, 0.0)) for i in ids}
-            levels = {i: int(max(0.0, top[i]) // diameter) for i in ids}
-            n_levels = (max(levels.values()) + 1) if levels else 1
-            order["level_height_px"] = round(diameter, 3)
-        # -- end bending option --
+        # An extension's height model answers here (`Settings.solve_heights`);
+        # this app's own settings answer None, and the flat compact stack is
+        # solved below. The order above is read, never changed.
+        stage = HeightStage(scene=scene, params=params, ids=ids, radii=radii,
+                            crossings=crossings, contacts=contacts,
+                            constrained=constrained, order=order, layers=layers,
+                            n_layers=n_layers, levels=levels, n_levels=n_levels,
+                            nm_per_px=run_scale(settings, scene))
+        start = time.perf_counter()
+        heights = settings.solve_heights(stage)
+        if heights is not None:
+            timings["metric_z"] = round(time.perf_counter() - start, 4)
+            z, z_status = heights["z"], heights["status"]
+            if "levels" in heights:
+                levels, n_levels = heights["levels"], heights["n_levels"]
         else:
+            heights = {}
             z, z_status = timed(
                 "metric_z",
                 lambda: D.solve_metric_z(ids, constrained, radii, layers, params,
                                          order_position=order.get("position")))
         # The gate always measures BOTH sets, whatever was constrained, so
         # turning the grazing option off reports the interpenetration it causes
-        # instead of hiding it.
-        # -- bending option -- under it the gate reads each profile where the
-        # pair meets; one height per filament would be the mean of a curve
-        if chains:
-            violations = D.bending.clearance_violations(
-                crossings + contacts, chains, scene.centrelines, radii, params)
-        # -- end bending option --
+        # instead of hiding it. A height model with a height per point gates
+        # its own profiles where each pair meets.
+        if "violations" in heights:
+            violations = heights["violations"]
         else:
             violations = D.clearance_violations(crossings + contacts, z, radii, params)
 
         return _document(scene=scene, settings=settings, params=params,
                          ids=ids, radii=radii, crossings=crossings,
-                         extent=extent, profiles=profiles,
                          contacts=contacts, order=order, cycle_of=cycle_of,
                          layers=layers, n_layers=n_layers, levels=levels,
                          n_levels=n_levels, z=z, z_status=z_status,
                          violations=violations, use_image=use_image,
-                         timings=timings)
+                         timings=timings, heights=heights)
 
 
 def _document(*, scene, settings, params, ids, radii, crossings, contacts,
               order, cycle_of, layers, n_layers, levels, n_levels, z, z_status,
-              violations, use_image, timings, extent=None, profiles=None) -> dict:
+              violations, use_image, timings,
+              heights: Optional[Dict[str, Any]] = None) -> dict:
     """The result the UI, the exports and the tests all read.
 
     Assembly only: every number here was decided upstream, and nothing in this
@@ -305,18 +316,21 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
     public surface that exports and saved documents depend on.
     """
     n_abstained = sum(1 for c in crossings if c.abstain)
-    # -- bending option -- the film is the envelope of the profiles
-    bent = bool(extent) and order.get("height_model") == "bending"
-    thickness = (D.bending.film_thickness(ids, extent, radii, params) if bent
+    # what an extension's height model added (`Settings.solve_heights`);
+    # empty under the flat model, and the document is then the flat one
+    heights = heights or {}
+    profiles = heights.get("profiles") or {}
+    instance_fields = heights.get("instance_fields") or {}
+    crossing_fields = heights.get("crossing_fields") or {}
+    thickness = (heights["film_thickness"] if "film_thickness" in heights
                  else D.film_thickness(ids, z, radii, params))
-    # -- end bending option --
 
     # A scale the user did not set falls back to whatever the scene knows;
-    # it is carried in the result so exports and the UI agree on it, and
-    # nothing above this line has read it.
+    # it is carried in the result so exports and the UI agree on it. Nothing
+    # above this line has read it except a height model that asked for the
+    # run's scale (`HeightStage.nm_per_px`, the same number).
     by_hand = float(settings.pixel_size_nm) > 0
-    nm_per_px = (float(settings.pixel_size_nm) if by_hand
-                 else (scene.pixel_size.nm_per_px if scene.pixel_size else 0.0))
+    nm_per_px = run_scale(settings, scene)
     return {
         "scene": scene.summary(),
         "settings": settings.to_dict(),
@@ -328,20 +342,15 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
                                else bool(scene.pixel_size.measured
                                          if scene.pixel_size else False)),
                   "unit": settings.length_unit},
+        # a record says which shape it assumed: a height model replaces
+        # the entries it changes
         "assumptions": {
-            # -- bending option -- a record says which shape it assumed
-            "planar_instances": (
-                "|d2z/ds2| <= 1/R_min(d), dz/ds = 0 at the ends (bending)"
-                if bent else "dz/ds = 0 (one constant z per instance)"),
-            "cross_section": "circular, radius r_i",
-            "metric_z_prior": (
-                "compact prior along each filament: least lifted area, "
-                "subject to non-interpenetration and the bend radius"
-                if bent else
-                "compact stack: above-relations pulled to "
-                "touching, subject to non-interpenetration"),
-            # -- end bending option --
-            "evidence": _evidence_description(params, use_image),
+            **{"planar_instances": "dz/ds = 0 (one constant z per instance)",
+               "cross_section": "circular, radius r_i",
+               "metric_z_prior": ("compact stack: above-relations pulled to "
+                                  "touching, subject to non-interpenetration"),
+               "evidence": _evidence_description(params, use_image)},
+            **(heights.get("assumptions") or {}),
         },
         "instances": [
             {"id": int(i),
@@ -357,12 +366,12 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
              "length": round(float(_polyline_length(scene.centrelines[i])), 2),
              "n_points": int(len(scene.centrelines[i])),
              "xy": np.round(scene.centrelines[i], 2).tolist(),
-             # -- bending option -- the solved height at every centreline
-             # point, present only under the bending model; the 3-D view, the
-             # re-rendered SEM and the tube export follow it
+             # a height at every centreline point, present only where a
+             # height model gives one; the 3-D view, the re-rendered SEM and
+             # the tube export follow it
              **({"z_profile": np.round(profiles[i], 3).tolist()}
-                if profiles and i in profiles else {})}
-             # -- end bending option --
+                if i in profiles else {}),
+             **instance_fields.get(i, {})}
             for i in ids
         ],
         "crossings": [
@@ -379,6 +388,9 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
              "flipped": bool(c.flipped),
              "cycle": (cycle_of[c.i] if cycle_of.get(c.i) is not None
                        and cycle_of.get(c.i) == cycle_of.get(c.j) else None),
+             # what a height model adds to this crossing's record; the
+             # evidence's `over` above is untouched
+             **crossing_fields.get(id(c), {}),
              "kind": "crossing"}
             for c in crossings
         ] + [
@@ -386,7 +398,9 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
              "x": round(float(c.x), 2), "y": round(float(c.y), 2),
              "score": None, "p_over": None, "abstain": True,
              "over": (None if c.over < 0 else int(c.over)),
-             "flipped": False, "cycle": None, "kind": "grazing"}
+             "flipped": False, "cycle": None,
+             **crossing_fields.get(id(c), {}),
+             "kind": "grazing"}
             for c in contacts
         ],
         "report": {
@@ -395,16 +409,11 @@ def _document(*, scene, settings, params, ids, radii, crossings, contacts,
             "n_abstained": int(n_abstained),
             "n_decided": len(crossings) - int(n_abstained),
             "n_grazing_overlaps": len(contacts),
-            "ordering": settings.ordering,
-            # -- bending option -- present only when the bending model ran
-            **({"height_model": "bending",
-                "bend_rho": order.get("bend_rho"),
-                "bend_min_radius_px": order.get("bend_min_radius_px"),
-                "bend_sample_px": order.get("bend_sample_px"),
-                "n_levels_from_order": order.get("n_levels_from_order"),
-                "level_height_px": order.get("level_height_px")}
-               if bent else {}),
-            # -- end bending option --
+            # the solver that ran (`Settings.ordering_solver`), so a stored
+            # run says which order it has rather than how it was asked for
+            "ordering": settings.ordering_solver(),
+            # a height model's own fields, present only when it ran
+            **(heights.get("report") or {}),
             "undecided_order": order.get("undecided_order"),
             "undecided_placement": order.get("undecided_placement"),
             "grazing_constrained": bool(settings.clear_grazing_overlaps),
@@ -446,6 +455,14 @@ def _evidence_description(params: D.DepthParams, use_image: bool) -> str:
         return ("occlusion continuity (intensity, noise-floored; "
                 "one channel, no radius)")
     return "occlusion continuity (intensity + edge sharpness)"
+
+
+def run_scale(settings: Settings, scene: scene_io.Scene) -> float:
+    """The run's physical scale in nm per pixel: the setting where the user
+    set one, else what the scene knows, else 0 (unknown)."""
+    if float(settings.pixel_size_nm) > 0:
+        return float(settings.pixel_size_nm)
+    return float(scene.pixel_size.nm_per_px) if scene.pixel_size else 0.0
 
 
 def _thickness(ids, crossings, radii, layers, params, position) -> float:
@@ -498,10 +515,9 @@ def tube_inputs(result: dict) -> Tuple[Dict[int, np.ndarray], Dict[int, float],
     """(centrelines, z, radii) pulled back out of a result dict, for export."""
     centrelines = {int(r["id"]): np.asarray(r["xy"], dtype=np.float64)
                    for r in result["instances"]}
-    # -- bending option -- a profile where the record carries one
+    # a height per centreline point where the record carries one
     z = {int(r["id"]): (np.asarray(r["z_profile"], dtype=np.float64)
                         if r.get("z_profile") else float(r["z"]))
          for r in result["instances"]}
-    # -- end bending option --
     radii = {int(r["id"]): float(r["radius"]) for r in result["instances"]}
     return centrelines, z, radii

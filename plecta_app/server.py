@@ -28,7 +28,14 @@ a server with nothing registered answers exactly as before.
   the engine's cached one.
 * `EXPORT_DIR` -- where `/api/export` writes when the request names no folder.
 * `result_and_scene(payload)` -- a finished run and its scene under the
-  server's lock, for a route of its own that builds on the reconstruction.
+  server's lock, for a route of its own that builds on the reconstruction;
+  `scene_for(payload)` -- the scene alone, for a route that has to look at
+  it (its pixel size, say) before it decides how to run.
+
+Settings of its own -- and with them a height model, `Settings.solve_heights`
+-- an app registers through `plecta_app.settings.extend`; every route then
+builds that app's settings from the request, and `/api/catalog` carries its
+entries and defaults.
 """
 from __future__ import annotations
 
@@ -48,7 +55,7 @@ from . import scene as scene_io
 from . import depth as D
 from . import tubes
 from .pipeline import Engine, tube_inputs
-from .settings import CATALOG, Settings, coerce
+from .settings import CATALOG, coerce, settings_class
 
 APP_VERSION = "1.0.0"
 ROOT = Path(__file__).resolve().parent.parent
@@ -224,6 +231,17 @@ def result_and_scene(payload: Dict[str, Any]) -> tuple:
                                    settings.grouping_config_path))
 
 
+def scene_for(payload: Dict[str, Any]) -> scene_io.Scene:
+    """The scene a payload's settings name, loaded (and cached) under the
+    server's lock, without running the reconstruction: for an extension that
+    needs to know something about the scene -- its pixel size -- before it
+    decides how to run."""
+    settings = coerce(payload.get("settings"))
+    with _lock:
+        return _engine.load_scene(settings.scene_path, settings.image_path,
+                                  settings.grouping_config_path)
+
+
 def _render_png(payload: Dict[str, Any]) -> tuple:
     """Re-render a finished reconstruction as an SEM-like image.
 
@@ -333,7 +351,7 @@ def _scene_of(query: Dict[str, list]) -> scene_io.Scene:
 
 def _catalog(_query) -> dict:
     return {"version": APP_VERSION, "catalog": CATALOG,
-            "defaults": Settings().to_dict(),
+            "defaults": settings_class()().to_dict(),
             # only when something is registered, so the answer a bare server
             # gives is exactly what it was
             **({"web_extensions": list(WEB_EXTENSIONS)} if WEB_EXTENSIONS else {})}

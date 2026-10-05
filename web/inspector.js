@@ -260,8 +260,8 @@ function showInstanceInspector(record, x, y, pinned) {
        noWidth ? "abstain" : "");
   line(`radius used${fixed ? " (fixed)" : ""}`, formatLength(record.radius));
   if (record.z_profile) {
-    // the bending height model: a filament spans a range of heights, and
-    // its one number is the mean of them
+    // a height per point: a filament spans a range of heights, and its one
+    // number is the mean of them
     line("height z (mean)", formatLength(record.z));
     line("height range",
          `${formatLength(Math.min(...record.z_profile))} \u2013 `

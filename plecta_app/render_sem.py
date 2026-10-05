@@ -96,10 +96,10 @@ def _rasterise(instances, shape: Tuple[int, int], scale: int):
         cols = np.clip(np.round(ax).astype(int) - x0, 0, crop.shape[1] - 1)
         rows = np.clip(np.round(ay).astype(int) - y0, 0, crop.shape[0] - 1)
         crop[rows, cols] = False
-        # -- bending option -- a height PER POINT where the record carries
-        # one. Under the bending height model a filament rises over one
-        # crossing and falls under the next, and its mean height would
-        # render a flat rod that occludes wrongly at both. The axis is
+        # A height PER POINT where the record carries one (a height model
+        # an extension adds, `Settings.solve_heights`). A filament that
+        # rises over one crossing and falls under the next would render, at
+        # its mean height, as a flat rod that occludes wrongly at both. The axis is
         # already stamped and the distance transform already returns the
         # nearest stamped pixel, so the profile rides along at no extra
         # cost: stamp z beside the axis, read it back through `indices`.
@@ -110,7 +110,6 @@ def _rasterise(instances, shape: Tuple[int, int], scale: int):
             zt = np.interp(t, arc, np.asarray(profile, dtype=np.float64))
             zmap = np.full(crop.shape, float(record["z"]), dtype=np.float64)
             zmap[rows, cols] = zt
-        # -- end bending option --
         distance, indices = distance_transform_edt(crop, return_indices=True)
         inside = distance <= radius
         if not inside.any():

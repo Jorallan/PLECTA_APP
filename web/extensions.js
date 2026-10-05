@@ -18,6 +18,10 @@
  *   hooks.renderRequest  (body)           before POST /api/render; may add fields
  *   hooks.semMetrics     (text, metrics)  the line under the re-SEM pane; returns
  *                                         the text to show
+ *   hooks.reportStats    (stats, result)  the summary's rows, [label, value,
+ *                                         kind, title]; push more onto `stats`
+ *   hooks.runStatus      ([text, kind], result)  the status line once a run is
+ *                                         shown; returns the [text, kind] to show
  *
  * and on the registries the drawing and picking modules export:
  *
@@ -42,6 +46,8 @@ export const hooks = {
   paneToggled: [],
   renderRequest: [],
   semMetrics: [],
+  reportStats: [],
+  runStatus: [],
 };
 
 /** Call every function on one seam. */

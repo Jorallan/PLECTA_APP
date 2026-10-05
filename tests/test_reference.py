@@ -118,11 +118,7 @@ def _sample_report() -> set:
         # an annotation with no image beside it: the annotated width
         report = engine.run(Settings(scene_path=str(path),
                                      radius_source="annotation_width"))["report"]
-        # the bending height model adds fields that exist only when it ran
-        bent = engine.run(Settings(scene_path=str(path),
-                                   radius_source="annotation_width",
-                                   height_model="bending"))["report"]
-    return set(report) | set(bent)
+    return set(report)
 
 
 if __name__ == "__main__":

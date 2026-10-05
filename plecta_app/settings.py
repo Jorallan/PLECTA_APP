@@ -26,13 +26,18 @@ The UI is generated from CATALOG, so adding a field here is the only edit a new
 parameter needs. `"advanced": True` folds one away behind a disclosure in its
 group -- for a parameter that is real but rarely set, so the panel shows the
 common case first.
+
+Another app that runs this one with more in it adds settings of its own
+through `extend`: a subclass of `Settings` with its fields, and their CATALOG
+entries. `coerce`, the catalog's defaults and the server then build that
+subclass, and nothing changes until one is registered.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 from dataclasses import asdict, dataclass, fields
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from .depth import DepthParams
 
@@ -50,27 +55,42 @@ class Settings:
     contact_gap_px: float = 0.0
     clear_grazing_overlaps: bool = False
     undecided_order: str = "compact"
-    ordering: str = "hybrid"          # or "exact" -- see DepthParams.ordering
-    # -- bending option -- (PLECTA's plecta/bending.py; C:/Repos/reports/plecta/bending.html); the
-    # two numbers are inert unless height_model is "bending"
-    height_model: str = "compact_stack"   # or "bending"
-    bend_rho: float = 8.09                # (10,10) rope value; PLECTA's default
-    bend_sample_px: float = 6.0           # height-chain spacing; PLECTA's default
-    # -- end bending option --
+    # The over/under solver (DepthParams.ordering); `ordering_solver()` is
+    # what reaches PLECTA, so a subclass can resolve a choice of its own.
+    ordering: str = "hybrid"          # or "exact"
     pixel_size_nm: float = 0.0        # 0 = unknown; lengths stay in pixels
     length_unit: str = "px"
 
+    def ordering_solver(self) -> str:
+        """The over/under solver this run uses: `ordering` itself."""
+        return str(self.ordering)
+
     def depth_params(self) -> DepthParams:
+        """PLECTA's parameters for these settings."""
         return DepthParams(merge_px=float(self.crossing_merge_px),
                            abstain_score=float(self.abstain_score),
                            default_radius_px=float(self.fixed_radius_px),
                            z_gap_px=float(self.contact_gap_px),
-                           ordering=str(self.ordering),
-                           # -- bending option --
-                           height_model=str(self.height_model),
-                           bend_rho=float(self.bend_rho),
-                           bend_sample_px=float(self.bend_sample_px))
-                           # -- end bending option --
+                           ordering=self.ordering_solver())
+
+    def solve_heights(self, stage) -> Optional[Dict[str, Any]]:
+        """Heights from a height model another app adds, or None for the
+        flat compact stack this app solves itself (`pipeline.Engine.run`).
+
+        A subclass registered through `extend` overrides this. `stage` is the
+        run so far (`pipeline.HeightStage`: the scene, PLECTA's parameters,
+        the radii, the crossings, the grazing pairs, the order, the layers
+        and the levels, and the run's scale), and the answer is a dict with
+        `z` (instance id -> one height) and `status` (the report's
+        `metric_z_status`), and optionally `profiles` (instance id -> a
+        height per centreline point), `film_thickness` (px), `violations`
+        (the clearance gate's list), `levels` with `n_levels`, `report`
+        (fields added after `ordering`), `assumptions` (entries replaced),
+        `instance_fields` (instance id -> fields added to its record) and
+        `crossing_fields` (id() of a crossing -> fields added to its record).
+        What it leaves out is the flat model's: the gate, the thickness and
+        the levels the order gives."""
+        return None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -108,67 +128,29 @@ CATALOG: List[Dict[str, Any]] = [
      "choices": [["sem_fwhm", "Measured from the image (FWHM)"],
                  ["annotation_width", "Half the annotated width"],
                  ["fixed", "One fixed radius"]],
-     "help": "Radius sets the contact separation r_i + r_j used for metric z, "
-             "the grazing-overlap test and the exported tube geometry. It no "
-             "longer affects the over/under evidence: the shipped rule samples "
-             "a flat core and reads no radius. `Measured from the image` "
-             "takes the FWHM of each perpendicular profile and needs the "
-             "greyscale. The measured width is the diameter: PLECTA's fitted "
+     "help": "Radius sets the contact separation r_i + r_j used for metric z, the "
+             "grazing-overlap test and the exported tube geometry (the distance of "
+             "two crossing axes; a grazing pair passing d apart needs only "
+             "sqrt((r_i + r_j)² - d²)). It no longer affects the over/under "
+             "evidence: the shipped rule samples a flat core and reads no radius. "
+             "`Measured from the image` takes the FWHM of each perpendicular "
+             "profile and needs the greyscale. The measured width is the diameter "
+             "(right for a grey profile flat across the filament with sharp edges; "
+             "a projected-thickness profile reads 0.87 d; on the reference the "
+             "median reads 0.80 px wider than the traced width): PLECTA's fitted "
              "width calibration was synthetic-domain and has been removed."},
     {"name": "ordering", "kind": "choice", "group": "Depth",
      "label": "Over/under solver",
-     "choices": [["hybrid", "Hybrid — as PLECTA ships"],
-                 ["exact", "Exact — reverse only real contradictions"]],
-     "help": "Both maximise the evidence a consistent order can satisfy. "
-             "`hybrid` re-orders each connected component as a whole, so it can "
-             "reverse a relation nothing contradicts. `exact` orders the "
-             "strongly connected components, so only relations on a genuine "
-             "cycle are reversed: it keeps more evidence and builds a deeper, "
-             "thicker stack. Every published number used `hybrid`."},
-    # -- bending option --
-    {"name": "height_model", "kind": "choice", "group": "Depth",
-     "label": "Height model",
-     "choices": [["compact_stack", "Flat filaments \u2014 as PLECTA ships"],
-                 ["bending", "Let filaments bend"]],
-     "help": "`Flat` gives each filament one height, so a filament that goes "
-             "over one neighbour and under the next can only be drawn as a "
-             "taller stack, and the film grows with the crossing graph. "
-             "`Bend` solves a height every few pixels along each filament "
-             "under a minimum bend radius set by the bundle's stiffness and "
-             "adhesion (146 nm for a 13.4 nm bundle). The over/under order, "
-             "the crossings, the evidence and everything 2-D are identical "
-             "either way; only the heights change, and the gate then reads "
-             "each filament where it meets its neighbour. On the reference "
-             "annotation, at the default radius, the film reads 79 nm bent "
-             "against 133 nm flat. Every published number used `Flat`."},
-    {"name": "bend_rho", "kind": "number", "group": "Depth",
-     "label": "Stiffness rho (diameters per diameter risen)",
-     "min": 0.0, "max": 1000.0, "step": 0.5,
-     "visible_when": {"height_model": "bending"},
-     "help": "How many filament DIAMETERS of arclength a filament needs in "
-             "order to rise by one diameter. The bend radius it allows is "
-             "rho\u00b2 d / 6, which equals the peel radius sqrt(EI / 2 w_a) at "
-             "which bending energy per unit length equals the adhesion given "
-             "up, so it scales with each filament's own diameter. 8.09 is "
-             "what a rope of (10,10) tubes free to shear gives, and it does "
-             "not depend on the bundle diameter: the tube count grows as "
-             "d\u00b2 and cancels the d\u00b2 in rho\u2074 = 18 EI / (w_a d\u00b2). Other "
-             "literature values for the adhesion give 6.5 to 7.9. Small is "
-             "floppy and weaves tightly; large is stiff and must stay flat "
-             "over long runs; very large is the flat model again, exactly. "
-             "0 asks PLECTA to derive it at run time."},
-    {"name": "bend_sample_px", "kind": "number", "group": "Depth",
-     "label": "Height-chain spacing (px)",
-     "min": 1.0, "max": 20.0, "step": 0.5,
-     "visible_when": {"height_model": "bending"},
-     "help": "How far apart along a filament the heights are solved. A "
-             "discretisation, not a physical quantity: a coarser chain cannot "
-             "realise the tightest allowed ramp, so the film converges from "
-             "above -- on the reference annotation, at the default radius, "
-             "76.2 nm at 1.5 px, 76.8 at 3, 79.4 at 6 and 82.5 at 12, taking "
-             "32, 6.2, 1.4 and 0.5 s. 6 is the interactive compromise; 3 is "
-             "within 1 % of the 1.5 px value."},
-    # -- end bending option --
+     "choices": [["hybrid", "Hybrid \u2014 as PLECTA ships"],
+                 ["exact", "Exact \u2014 reverse only real contradictions"]],
+     "help": "Both maximise the evidence a consistent order can satisfy, exactly "
+             "in components of up to 14 filaments and greedily above. `hybrid` "
+             "re-orders each connected component as a whole, greedily above 14 "
+             "filaments, and the greedy order can reverse a relation nothing "
+             "contradicts. `exact` orders the strongly connected components, so "
+             "only relations on a genuine cycle are reversed: it keeps more "
+             "evidence and builds a deeper, thicker stack. Every published number "
+             "used `hybrid`."},
     {"name": "fixed_radius_px", "kind": "number", "group": "Geometry",
      "label": "Radius (px)", "min": 0.5, "max": 40.0, "step": 0.5,
      "visible_when": {"radius_source": "fixed"},
@@ -198,30 +180,29 @@ CATALOG: List[Dict[str, Any]] = [
              "prior."},
     {"name": "clear_grazing_overlaps", "kind": "toggle", "group": "Depth",
      "label": "Clear grazing overlaps too",
-     "help": "PLECTA's depth stage constrains centreline CROSSINGS only, and "
-             "that is the default. Two rods can overlap in projection without their axes ever "
-             "crossing, and off those pairs stay free — the gate then REPORTS "
-             "the interpenetration that leaves (189 pairs on the reference "
-             "scene at the defaults, measured 2026-09-24). On, "
-             "they are cleared too, as abstained pairs: clearance, no opinion "
-             "about which is on top."},
+     "help": "PLECTA's depth stage constrains centreline CROSSINGS only, and that "
+             "is the default. Two rods can overlap in projection without their "
+             "axes ever crossing, and off those pairs stay free -- the gate then "
+             "REPORTS the interpenetration that leaves (189 pairs on the reference "
+             "scene at the defaults, measured 2026-09-24, counted by height, r_i + "
+             "r_j; 170 of them interpenetrate in 3-D). On, they are cleared too, "
+             "as abstained pairs: clearance, no opinion about which is on top."},
     {"name": "undecided_order", "kind": "choice", "group": "Depth",
      "label": "Stacking of undecided pairs",
-     "choices": [["compact", "Compact \u2014 as thin as the geometry allows"],
+     "choices": [["compact", "Compact \u2014 colour so that filaments share levels"],
                  ["id_based", "By instance id \u2014 PLECTA's original rule"]],
      "help": "Only affects pairs the evidence could NOT decide; every decided "
-             "over/under is obeyed either way. BY INSTANCE ID is PLECTA's "
-             "original rule and stacks filaments that could have shared a "
-             "level. COMPACT colours the overlap graph so non-overlapping "
-             "filaments share one, and keeps whichever of the two gives the "
-             "thinner film."},
+             "over/under is obeyed either way. BY INSTANCE ID is PLECTA's original "
+             "rule and stacks filaments that could have shared a level. COMPACT "
+             "colours the overlap graph so non-overlapping filaments share one "
+             "(DSATUR, a heuristic: on the reference 7 levels where 6 suffice), "
+             "and keeps whichever of the two gives the thinner film."},
     {"name": "pixel_size_nm", "kind": "number", "group": "Geometry",
      "label": "Pixel size (nm)", "min": 0.0, "max": 1000.0, "step": 0.0001,
-     "help": "0 keeps everything in pixels. Read from the image's own "
-             "microscope metadata when there is any, otherwise guessed from "
-             "the file name — check the note under Loaded before quoting it. "
-             "Display and export only: the geometry is always solved in "
-             "pixels."},
+     "help": "0 keeps everything in pixels. Read from the image's own microscope "
+             "metadata when there is any, otherwise guessed from the file name -- "
+             "check the note under Loaded before quoting it. Display and export "
+             "only: the geometry is always solved in pixels."},
     {"name": "length_unit", "kind": "choice", "group": "Geometry",
      "label": "Show lengths in",
      "choices": [["px", "pixels"], ["nm", "nanometres"], ["um", "micrometres"]],
@@ -229,21 +210,56 @@ CATALOG: List[Dict[str, Any]] = [
              "they are."},
 ]
 
-_FIELD_TYPES = {f.name: type(getattr(Settings(), f.name)) for f in fields(Settings)}
-_CHOICES = {entry["name"]: {c[0] for c in entry["choices"]}
-            for entry in CATALOG if entry["kind"] == "choice"}
-_BOUNDS = {entry["name"]: (entry.get("min"), entry.get("max"))
-           for entry in CATALOG if entry["kind"] == "number"}
+#: the Settings class the app builds: this module's own, or the subclass an
+#: extension registered with `extend`
+_settings_class = Settings
+
+
+def settings_class() -> type:
+    """The Settings class `coerce` builds and whose defaults the catalog
+    carries: `Settings`, or the subclass an extension registered."""
+    return _settings_class
+
+
+def extend(cls: type, entries: List[Dict[str, Any]] = (),
+           after: Optional[str] = None) -> None:
+    """Register another app's settings: `cls`, a subclass of `Settings`
+    with its own fields (and methods: `ordering_solver`, `solve_heights`),
+    and `entries`, the CATALOG entries that describe them. An entry naming a
+    field the catalog already describes replaces that entry where it stands;
+    the others go in after the entry named `after`, in their order, or at
+    the end. Idempotent: registering the same entries again changes nothing."""
+    global _settings_class
+    if not (isinstance(cls, type) and issubclass(cls, Settings)):
+        raise TypeError(f"{cls!r} is not a subclass of plecta_app.settings.Settings")
+    _settings_class = cls
+    position = {entry["name"]: k for k, entry in enumerate(CATALOG)}
+    new = []
+    for entry in entries:
+        if entry["name"] in position:
+            CATALOG[position[entry["name"]]] = entry
+        else:
+            new.append(entry)
+    at = (position[after] + 1) if after in position else len(CATALOG)
+    CATALOG[at:at] = new
 
 
 def coerce(payload: Dict[str, Any] | None) -> Settings:
     """Build Settings from an untrusted dict, clamping instead of failing.
 
     Unknown keys are ignored and out-of-range numbers are clamped, so a stale
-    browser tab can never wedge the server.
+    browser tab can never wedge the server. The class built is
+    `settings_class()`.
     """
+    cls = _settings_class
+    defaults = cls()
+    choices = {entry["name"]: {c[0] for c in entry["choices"]}
+               for entry in CATALOG if entry["kind"] == "choice"}
+    bounds = {entry["name"]: (entry.get("min"), entry.get("max"))
+              for entry in CATALOG if entry["kind"] == "number"}
     values: Dict[str, Any] = {}
-    for name, kind in _FIELD_TYPES.items():
+    for f in fields(cls):
+        name, kind = f.name, type(getattr(defaults, f.name))
         if not payload or name not in payload:
             continue
         raw = payload[name]
@@ -254,7 +270,7 @@ def coerce(payload: Dict[str, Any] | None) -> Settings:
                 number = float(raw)
             except (TypeError, ValueError):
                 continue
-            low, high = _BOUNDS.get(name, (None, None))
+            low, high = bounds.get(name, (None, None))
             if low is not None:
                 number = max(low, number)
             if high is not None:
@@ -262,8 +278,8 @@ def coerce(payload: Dict[str, Any] | None) -> Settings:
             values[name] = number
         else:
             text = str(raw)
-            allowed = _CHOICES.get(name)
+            allowed = choices.get(name)
             if allowed and text not in allowed:
                 continue
             values[name] = text
-    return Settings(**values)
+    return cls(**values)

@@ -63,7 +63,7 @@ export function annotate(result) {
   let zMin = Infinity, zMax = -Infinity, layerMax = 0, levelMax = 0;
   const levelOf = new Map();
   for (const record of result.instances) {
-    // under the bending height model a filament spans a range of heights
+    // a height model with a height per point spans a range of heights
     const lo = record.z_profile ? Math.min(...record.z_profile) : record.z;
     const hi = record.z_profile ? Math.max(...record.z_profile) : record.z;
     if (lo < zMin) zMin = lo;
@@ -125,7 +125,9 @@ export async function run() {
     const wall = ((performance.now() - started) / 1000).toFixed(2);
     $("#timing").textContent =
       `${result.report.total_s.toFixed(2)} s compute, ${wall} s round trip`;
-    setStatus("done");
+    // an extension may say the run is done with something wrong in it
+    const [text, kind] = extensions.pipe("runStatus", ["done", ""], result);
+    setStatus(text, kind);
   } catch (error) {
     setStatus(error.message, "error");
   } finally {
@@ -162,13 +164,16 @@ function renderReport(result) {
         + "grazing pair passes d apart and its tubes touch only below "
         + "√((r_i + r_j)² − d²), so some of these clear" : ""],
   ];
+  // an extension's own stats: [label, value, kind, title] rows pushed here
+  extensions.call("reportStats", stats, result);
   // A stat that is only amber or only red says nothing to a reader who cannot
   // separate the two, so the mark carries it in shape as well as in colour and
   // the title says which is which.
   const MARK = { warn: ["!", "worth a look"], bad: ["✗", "wrong: this should be empty"] };
   $("#report").innerHTML = stats
-    .map(([label, value, kind]) => {
-      const [glyph, why] = MARK[kind] || ["", ""];
+    .map(([label, value, kind, title]) => {
+      const [glyph, markWhy] = MARK[kind] || ["", ""];
+      const why = title || markWhy;
       const mark = glyph ? `<i class="mark" aria-hidden="true">${glyph}</i>` : "";
       return `<span class="stat ${kind}"${why ? ` title="${why}"` : ""}>`
         + `${mark}${label} <b>${value}</b></span>`;

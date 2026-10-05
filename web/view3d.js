@@ -1,5 +1,6 @@
 /** Depth view: the solved instances swept into circular tubes (WebGL2), each
- * at its one height or, under the bending option, along its height profile.
+ * at its one height or, where a height model gives one, along its height
+ * profile.
  *
  * Display-only, like the projection view. Two things it deliberately does not
  * do: it never reallocates the drawing buffer unless the canvas actually
@@ -282,7 +283,7 @@ class Camera {
 }
 
 /** Height of a filament where it passes (x, y): its profile at the nearest
- *  centreline point under the bending height model, its one height
+ *  centreline point where the record carries one, its one height
  *  otherwise. */
 export function heightAt(record, x, y) {
   const profile = record.z_profile;
@@ -580,8 +581,8 @@ export class DepthView {
       const grazing = crossing.kind === "grazing";
       if (grazing && !this.options.showGrazing) continue;
       if (!grazing && !this.options.showCrossings) continue;
-      // under the bending height model a filament has a height at every
-      // point, and the marker sits where the two actually meet
+      // with a height at every point a filament's marker sits where the
+      // two actually meet
       const ri = byId.get(crossing.i), rj = byId.get(crossing.j);
       const zi = ri ? heightAt(ri, crossing.x, crossing.y) : 0;
       const zj = rj ? heightAt(rj, crossing.x, crossing.y) : 0;
@@ -828,7 +829,7 @@ export class DepthView {
       const rgb = colourFor(record, this.options.colourMode, extent).map((c) => c / 255);
       const points = record.xy;
       const radius = record.radius;
-      // the bending height model solves a height at every centreline point;
+      // a height model may give a height at every centreline point;
       // without this the tube is drawn flat whatever the model produced
       const profile = record.z_profile;
       const base = v;

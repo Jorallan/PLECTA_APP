@@ -71,16 +71,13 @@ class TestPlectaInterface(unittest.TestCase):
             self.assertTrue(hasattr(D, name), f"PLECTA no longer provides {name}")
             self.assertTrue(callable(getattr(D, name)), f"{name} is not callable")
 
-    def test_the_bending_option_is_there_when_asked_for(self):
-        """`plecta.bending` and the four names the pipeline reads from it."""
-        for name in ("solve_bending_z", "clearance_violations", "film_thickness",
-                     "min_radius_px"):
-            self.assertTrue(callable(getattr(D.bending, name, None)),
-                            f"plecta.bending no longer provides {name}")
-        fields = D.DepthParams.__dataclass_fields__
-        for name in ("height_model", "bend_rho", "bend_sample_px"):
-            self.assertIn(name, fields, f"DepthParams lost {name}")
-        self.assertEqual(D.DepthParams().height_model, "compact_stack")
+    def test_a_mesh_takes_a_height_per_centreline_point(self):
+        """`tube_mesh` takes a height per centreline point as well as one
+        height: the tube export of a height model an extension adds."""
+        line = np.array([[0.0, 0.0], [20.0, 0.0], [40.0, 0.0]])
+        verts, _faces = D.tube_mesh(line, np.array([0.0, 4.0, 8.0]), 2.0)
+        self.assertAlmostEqual(float(verts[:, 2].max()), 10.0, places=4)
+        self.assertAlmostEqual(float(verts[:, 2].min()), -2.0, places=4)
 
     def test_depth_params_accepts_what_the_app_sets(self):
         fields = D.DepthParams.__dataclass_fields__

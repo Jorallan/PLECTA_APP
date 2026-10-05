@@ -30,7 +30,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from .settings import Settings
+from .settings import Settings, settings_class
 
 DIRNAME = "plecta_presets"
 KIND = "plecta_app.preset"
@@ -85,8 +85,12 @@ def search_folders(*paths: str | Path) -> List[Path]:
 
 
 def _portable(settings: Dict[str, Any] | None) -> Dict[str, Any]:
+    """The portable fields of `settings`: this app's, and those of the
+    settings an extension registered (`settings.extend`)."""
     given = dict(settings or {})
-    return {name: given[name] for name in PORTABLE if name in given}
+    names = tuple(name for name in settings_class()().to_dict()
+                  if name not in _MACHINE_SPECIFIC)
+    return {name: given[name] for name in names if name in given}
 
 
 def save(folder: str | Path, name: str, settings: Dict[str, Any] | None = None,

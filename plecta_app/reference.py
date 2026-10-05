@@ -33,10 +33,13 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "Decided crossings whose local call the single consistent order could NOT "
      "satisfy, so it was reversed. Resolving a contradiction requires "
      "reversing at least one relation in it, and the solver maximises the "
-     "total satisfied score. Note a measured defect recorded in PLECTA: the "
-     "pass re-derives a whole connected component at once, so it can also "
-     "reverse relations that lie on no contradiction cycle. The raw local "
-     "score is kept either way, so the original reading is always visible."),
+     "total satisfied score (exactly in components of up to 14 instances; "
+     "greedily above). Note a measured defect recorded in PLECTA: above 14 "
+     "instances the order is greedy and can also reverse relations that lie "
+     "on no contradiction cycle, which an exact order never does (on the "
+     "reference all 41 such flips lie in its one 205-instance component). "
+     "The raw local score is kept either way, so the original reading is "
+     "always visible."),
     ("n_precedence_cycles_raw", "evidence",
      "Groups of filaments whose RAW local calls cannot all be true at once — "
      "A over B, B over C, C over A — counted before the global order corrects "
@@ -75,40 +78,16 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "in pixels. Shown in the chosen unit when a pixel size is known."),
     ("metric_z_status", "depth",
      "How the heights were obtained. `compact_stack` is one bottom-up sweep — "
-     "the lowest point of the feasible set; `no_edges` means nothing "
-     "overlapped at all; `bending` is the bending option's solve, and "
-     "`bending_failed:...` says it fell back to flat heights in the same "
-     "order."),
+     "the lowest point of the feasible set (with the bottom filaments' "
+     "centrelines on z = 0, not resting on a substrate: 123.5 px against "
+     "119.4 px resting, on the reference); `no_edges` means nothing "
+     "overlapped at all. A height model an extension adds reports its own "
+     "status here."),
     ("ordering", "depth",
      "Which over/under solver ran: `hybrid`, which re-orders a whole connected "
-     "component and can reverse a relation nothing contradicts, or `exact`, "
+     "component, greedily above 14 instances, and so can reverse a relation "
+     "nothing contradicts, or `exact`, "
      "which reverses only relations on a genuine contradiction cycle."),
-    # -- bending option -- present in a report only when the bending height
-    # model ran
-    ("height_model", "depth",
-     "Present only when the bending height model ran (`bending`). A report "
-     "without it came from the flat model, one height per filament, which is "
-     "the default and produced every published number."),
-    ("bend_rho", "depth",
-     "Stiffness actually used: the arclength, in filament diameters, needed "
-     "to rise one diameter. 8.09 is the (10,10) rope value. Only under "
-     "`bending`."),
-    ("bend_min_radius_px", "depth",
-     "The tightest bend the height model allowed a filament of the scene's "
-     "median diameter, rho\u00b2 d / 6, in pixels; each filament is held to its "
-     "own diameter's radius. Only under `bending`."),
-    ("bend_sample_px", "depth",
-     "Spacing of the solved heights along each filament, in pixels. Only "
-     "under `bending`."),
-    ("n_levels_from_order", "depth",
-     "The level count the ORDER implies (the longest chain of over/under "
-     "relations), kept beside `n_stack_levels`, which under `bending` slices "
-     "by height instead: each filament in the highest slab its profile "
-     "reaches, in whole filament diameters. Only under `bending`."),
-    ("level_height_px", "depth",
-     "Height of one level when levels are sliced by height, i.e. one median "
-     "filament diameter. Only under `bending`."),
-    # -- end bending option --
     ("undecided_order", "depth",
      "Which rule was asked for when stacking pairs the evidence could not "
      "decide: `compact` or `id_based`."),
@@ -118,7 +97,10 @@ REPORT_FIELDS: List[Tuple[str, str, str]] = [
      "one won."),
     ("clearance_violations", "gate",
      "Pairs whose SOLVED tubes still pass through each other: their height "
-     "difference is less than r_i + r_j + gap. Measured on the output, over "
+     "difference is less than r_i + r_j + gap. Exact for crossings; for a "
+     "grazing pair, whose axes pass d apart, an upper bound (they meet only "
+     "below sqrt((r_i + r_j)² - d²)): 189 counted, 170 in 3-D on the "
+     "reference. Measured on the output, over "
      "BOTH crossings and grazing pairs whatever was constrained, and reported "
      "rather than repaired. Non-zero is expected while grazing overlaps are "
      "left free; it should be empty once they are cleared."),
@@ -190,7 +172,9 @@ FIXED_CONSTANTS: List[Tuple[str, str, str]] = [
      "inside PLECTA rather than exposed."),
     ("exact_max_nodes", "14",
      "Components up to this size get the exact maximum-weight ordering; larger "
-     "ones get greedy insertion with adjacent-swap improvement."),
+     "ones get greedy insertion with adjacent-swap improvement (on the "
+     "reference one component holds 205 of the 307 instances, so most of "
+     "the scene is ordered greedily)."),
 ]
 
 # ── the re-render's own knobs ─────────────────────────────────────────────
@@ -208,7 +192,7 @@ RENDER_FIELDS: Dict[str, str] = {
     "noise": "Additive Gaussian sigma on the final image. Fixed seed, so a "
              "figure is reproducible.",
     "background": "Substrate level where nothing was drawn.",
-    "yield_exponent": "Exponent on the 1/cos(theta) secondary-electron yield.",
+    "yield_exponent": "Exponent on the 1/cos(theta) secondary-electron yield (the flat-surface secant law; tuned to 0.4 on the reference)",
     "match_input": "Match the render's mean and spread to the input image, so "
                    "the two panels are comparable without reshaping the "
                    "render's histogram.",
