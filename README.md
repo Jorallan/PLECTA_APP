@@ -9,8 +9,8 @@ film in three linked views and exports it.
 
 The physics is [PLECTA](https://github.com/Jorallan/PLECTA)'s, imported rather
 than copied: `plecta.depth` for crossings, evidence, ordering and heights,
-`plecta.image.measurement` for the width, `plecta.bending` for the bending
-option. Each crossing gets a signed evidence score `s`: `sign(s)` says which
+`plecta.image.measurement` for the width; the bending height model now lives in
+PLECTA-DEM. Each crossing gets a signed evidence score `s`: `sign(s)` says which
 filament is on top, `|s|` is the weight the ordering gives it, and `|s| < 0.40`
 abstains. The `p` in the export is a monotone relabelling of `s`, not a
 probability.
@@ -61,15 +61,14 @@ These decide the result:
 |---|---|---|
 | **Filament radius** | measured from the image | the FWHM across each filament, taken as the diameter; or half the annotated width; or one fixed radius. Sets the clearance `r_i + r_j`, the grazing test and the tube size, never the evidence |
 | **Over/under solver** | hybrid | `hybrid` is what PLECTA ships and re-orders a whole component; `exact` reverses only relations on a real contradiction cycle, keeps more evidence and builds a deeper stack |
-| **Height model** | flat | one height per filament; **Let filaments bend** solves a height profile along each filament under a minimum bend radius `rho² d / 6` (**Stiffness rho** 8.09, **Height-chain spacing** 6 px). The order and every 2-D result are unchanged |
+| **Height model** | flat | one height per filament; letting filaments bend is no longer an option here: the bending height model now lives in PLECTA-DEM, whose app adds it to this one |
 | **Clear grazing overlaps too** | off | off is PLECTA's constraint set, crossings only, and the gate reports what interpenetrates; on also clears pairs that overlap without crossing |
 | **Stacking of undecided pairs** | compact | how abstained pairs are placed: `compact` shares levels where filaments do not overlap and keeps the thinner film; `id_based` is PLECTA's instance-id rule |
 | **Abstention threshold** | 0.40 | how large the score must be, either sign, before a side is claimed |
 | **Pixel size** / **Show lengths in** | from metadata or file name | display and export only; the geometry is solved in pixels |
 
-The bending option is one reversible unit, merged as `a70d913`: its Python
-blocks are fenced by `-- bending option --` comments, and
-`git revert -m 1 a70d913` removes it.
+The bending option is no longer part of this app: the bending height model now
+lives in PLECTA-DEM, whose app runs this one with it added.
 
 ## What you see
 
@@ -78,8 +77,8 @@ blocks are fenced by `-- bending option --` comments, and
 * **depth**: the film as swept tubes in WebGL. Left-drag orbits, middle-drag
   pans, right-drag dollies, the wheel zooms to the cursor, `1`/`3`/`7` snap to
   front, side and top, `5` toggles orthographic, `R` resets. Colour by stack
-  level, K layer, height, instance or greyscale. Under the bending option each
-  tube follows its profile.
+  level, K layer, height, instance or greyscale. Under PLECTA-DEM's bending
+  height model each tube follows its profile.
 * **re-rendered SEM**: the film observed the way the microscope saw the
   sample, with Pearson r, RMSE and MAE against the input. **tune to input**
   fits only the appearance model and keeps the untuned score beside the tuned
@@ -98,8 +97,8 @@ data.
 ## Output
 
 `Export` writes `*_depth.json` (instances, crossings with their scores, the
-full report), `*_centerlines3d.csv` (one row per point; under the bending
-option the per-point heights are in the JSON's `z_profile`, the CSV carries
+full report), `*_centerlines3d.csv` (one row per point; under PLECTA-DEM's bending
+height model the per-point heights are in the JSON's `z_profile`, the CSV carries
 each filament's mean), `*_tubes.ply` / `*_tubes.obj`, and `*_resem.png`.
 
 ## Reference run
@@ -112,7 +111,7 @@ crossings of which 307 decided and 107 abstained, 1.08 nm/px. Measured
 |---|---|---|---|---|
 | defaults | 6 | 7 | 123.5 px, 133.5 nm | 189 |
 | grazing overlaps cleared | 6 | 10 | 161.6 px, 174.6 nm | 0 |
-| bending | 6 | 5 by height, 7 by order | 73.4 px, 79.4 nm | 356 |
+| bending, now in PLECTA-DEM | 6 | 5 by height, 7 by order | 73.4 px, 79.4 nm | 356 |
 | exact solver | 14 | 15 | 224.6 px, 242.7 nm | 137 |
 
 A default run takes about 1.6 s, half of it measuring the width.
@@ -123,8 +122,8 @@ absent; set `PLECTA_APP_SCENE` to point it elsewhere.
 ## Documents
 
 The documents are local, in `C:\Repos\reports`: `plecta\method.html` and
-`plecta_app\guide.html` (what is computed, with figures), `plecta\bending.html`
-(the bending option), `plecta_app\architecture.html` (how the code is laid
+`plecta_app\guide.html` (what is computed, with figures), `plecta_dem\bending.html`
+(the bending height model, now PLECTA-DEM's), `plecta_app\architecture.html` (how the code is laid
 out), `plecta_app\verification.md` (what was measured) and
 `plecta_app\parameters.md`, which `plecta_app\tools\generate_parameter_reference.py`
 writes from the code and `tests/test_reference.py` checks is current.
