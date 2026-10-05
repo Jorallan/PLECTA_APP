@@ -98,7 +98,11 @@ def find_interpreter() -> Path | None:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8770)
+    # A launcher that assigns a port passes it in the environment; the
+    # flag still wins where one is given, and 8770 remains the default
+    # a person typing `python run.py` gets.
+    parser.add_argument("--port", type=int,
+                        default=int(os.environ.get("PORT") or 8770))
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--no-relaunch", action="store_true",
                         help="fail instead of looking for another interpreter")
