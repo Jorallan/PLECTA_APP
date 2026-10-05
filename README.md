@@ -23,7 +23,7 @@ python -m venv .venv
 
 .\.venv\Scripts\python.exe run.py                              # http://127.0.0.1:8770
 .\.venv\Scripts\python.exe run.py --scene "C:\path\to\scene"   # headless: print the report
-.\.venv\Scripts\python.exe -m pytest -q                        # 122 tests, ~25 s
+.\.venv\Scripts\python.exe -m pytest -q                        # 129 tests, ~16 s
 ```
 
 `Start PLECTA App.bat` finds a Python and starts the same thing. If that Python
@@ -54,7 +54,7 @@ abstains and the vertical order is a tie-break, not a measurement.
 
 ## The knobs that matter
 
-Seventeen parameters in all, every one described in `C:\Repos\reports\plecta_app\parameters.md`.
+Fourteen parameters in all, every one described in `C:\Repos\reports\plecta_app\parameters.md`.
 These decide the result:
 
 | knob | default | what it does |
