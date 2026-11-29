@@ -1,39 +1,48 @@
 # PLECTA App
 
-Depth reconstruction for filament images, run locally in the browser. Give it
-2-D filament centrelines and, ideally, the grayscale image they were traced on.
-At every projected crossing it decides which filament is on top, imposes one
+A local browser app for depth reconstruction of filament images. Give it 2-D
+filament centrelines and, ideally, the grayscale image they were traced on. At
+every projected crossing it decides which filament is on top, imposes one
 consistent vertical order, infers the fewest layers that order needs, and gives
 each filament a metric height so that no two tubes interpenetrate. It shows the
 film in three linked views and exports it.
 
-The physics is [PLECTA](https://github.com/Jorallan/PLECTA)'s, imported rather
-than copied: `plecta.depth` for crossings, evidence, ordering and heights,
-`plecta.image.measurement` for the width; the bending height model now lives in
-PLECTA-DEM. Each crossing gets a signed evidence score `s`: `sign(s)` says which
-filament is on top, `|s|` is the weight the ordering gives it, and `|s| < 0.40`
-abstains. The `p` in the export is a monotone relabelling of `s`, not a
-probability.
+The physics is [PLECTA](https://github.com/Jorallan/PLECTA)'s and is imported,
+not copied: `plecta.depth` for crossings, evidence, ordering and heights, and
+`plecta.image.measurement` for the filament width. Each crossing gets a signed
+evidence score `s`: `sign(s)` says which filament is on top, `|s|` is the weight
+the ordering gives it, and `|s| < 0.40` abstains. The `p` in the export is a
+monotone relabelling of `s`, not a probability.
+
+## Requirements and install
+
+* Python 3.10 or newer (developed and tested on Windows).
+* `numpy`, `scipy`, `Pillow`; `networkx`, `scikit-image` and `PyYAML` only to
+  group a raw binary mask (all in `requirements.txt`).
+* The PLECTA repository, found as an installed package, through the
+  `PLECTA_SOURCE` environment variable, or as a checkout beside this one named
+  `PLECTA`.
+
+```powershell
+git clone https://github.com/Jorallan/PLECTA ..\PLECTA     # next to this folder
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
 ## Run
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-
-.\.venv\Scripts\python.exe run.py                              # http://127.0.0.1:8770
-.\.venv\Scripts\python.exe run.py --scene "C:\path\to\scene"   # headless: print the report
-.\.venv\Scripts\python.exe -m pytest -q                        # 129 tests, ~16 s
+.\.venv\Scripts\python.exe run.py                              # serves http://127.0.0.1:8770
+.\.venv\Scripts\python.exe run.py --scene "C:\path\to\scene"   # headless: print the report as JSON
 ```
 
-`Start PLECTA App.bat` finds a Python and starts the same thing. If that Python
-lacks numpy, scipy or Pillow, or has a broken LAPACK, `run.py` finds one that
-works (this folder's `.venv` first) and relaunches there. PLECTA is found as an
-installed package, through `PLECTA_SOURCE`, or as a checkout beside this one
-named `PLECTA`, `plecta` or `stubmatch`. Without pytest,
-`python -m unittest discover -s tests -t .` runs the same suite.
+Double-clicking `Start PLECTA App.bat` does the same: it finds a Python and
+starts `run.py`. If that Python lacks numpy, scipy or Pillow, or has a broken
+LAPACK, `run.py` looks for one that works (this folder's `.venv` first) and
+relaunches there. Options: `--host`, `--port` (default 8770, or the `PORT`
+environment variable), `--no-browser`, `--no-relaunch`.
 
-## Input
+## Inputs
 
 Point **Instances** at one of these (`File…` and `Folder…` open a native
 dialog):
@@ -44,7 +53,7 @@ dialog):
 | multilabel `.npz` | one page per instance, each thinned to a centreline |
 | label image (integer TIFF/PNG) | one page per label value |
 | multi-page TIFF | one page per frame |
-| binary mask | grouped into instances by PLECTA (needs the optional extras in `requirements.txt`), then thinned |
+| binary mask | grouped into instances by PLECTA (needs the optional extras), then thinned |
 | a folder | searched for one of the above |
 
 The grayscale is found beside the input, or set under **Grayscale image**; one
@@ -52,23 +61,47 @@ of the wrong size is refused. The default radius and all over/under evidence
 come from it. Without it, pick another radius source; every crossing then
 abstains and the vertical order is a tie-break, not a measurement.
 
+## Example
+
+Two crossing filaments, the vertical one brighter and on top:
+
+```python
+import json
+from pathlib import Path
+import numpy as np
+from PIL import Image
+
+folder = Path("demo"); folder.mkdir(exist_ok=True)
+yy, xx = np.mgrid[0:200, 0:200]
+image = np.full((200, 200), 20, np.uint8)
+image[abs(yy - 100) <= 5] = 140          # horizontal filament, underneath
+image[abs(xx - 100) <= 5] = 240          # vertical filament, on top
+Image.fromarray(image).save(folder / "demo_original.png")
+json.dump({"image_shape_rc": [200, 200], "default_width_px": 10.0, "filaments": [
+    {"id": 1, "centerline_xy": [[20, 100], [180, 100]], "width_px": 10.0},
+    {"id": 2, "centerline_xy": [[100, 20], [100, 180]], "width_px": 10.0}]},
+    open(folder / "demo_centerlines.json", "w"))
+```
+
+`python run.py --scene demo` reports 2 filaments, 1 crossing decided, 2 layers
+and no clearance violations. `python run.py`, then **Instances** → `Folder…` →
+`demo`, shows the same film in the browser.
+
 ## The knobs that matter
 
-Fourteen parameters in all, every one described in `C:\Repos\reports\plecta_app\parameters.md`.
-These decide the result:
+There are fourteen parameters in all; each is described beside its control in
+the UI, which is generated from `plecta_app/settings.py`. These decide the
+result:
 
 | knob | default | what it does |
 |---|---|---|
 | **Filament radius** | measured from the image | the FWHM across each filament, taken as the diameter; or half the annotated width; or one fixed radius. Sets the clearance `r_i + r_j`, the grazing test and the tube size, never the evidence |
 | **Over/under solver** | hybrid | `hybrid` is what PLECTA ships and re-orders a whole component; `exact` reverses only relations on a real contradiction cycle, keeps more evidence and builds a deeper stack |
-| **Height model** | flat | one height per filament; letting filaments bend is no longer an option here: the bending height model now lives in PLECTA-DEM, whose app adds it to this one |
+| **Height model** | flat | one height per filament. The bending height model is part of PLECTA-DEM, which adds it to this app |
 | **Clear grazing overlaps too** | off | off is PLECTA's constraint set, crossings only, and the gate reports what interpenetrates; on also clears pairs that overlap without crossing |
 | **Stacking of undecided pairs** | compact | how abstained pairs are placed: `compact` shares levels where filaments do not overlap and keeps the thinner film; `id_based` is PLECTA's instance-id rule |
 | **Abstention threshold** | 0.40 | how large the score must be, either sign, before a side is claimed |
 | **Pixel size** / **Show lengths in** | from metadata or file name | display and export only; the geometry is solved in pixels |
-
-The bending option is no longer part of this app: the bending height model now
-lives in PLECTA-DEM, whose app runs this one with it added.
 
 ## What you see
 
@@ -77,8 +110,7 @@ lives in PLECTA-DEM, whose app runs this one with it added.
 * **depth**: the film as swept tubes in WebGL. Left-drag orbits, middle-drag
   pans, right-drag dollies, the wheel zooms to the cursor, `1`/`3`/`7` snap to
   front, side and top, `5` toggles orthographic, `R` resets. Colour by stack
-  level, K layer, height, instance or greyscale. Under PLECTA-DEM's bending
-  height model each tube follows its profile.
+  level, K layer, height, instance or greyscale.
 * **re-rendered SEM**: the film observed the way the microscope saw the
   sample, with Pearson r, RMSE and MAE against the input. **tune to input**
   fits only the appearance model and keeps the untuned score beside the tuned
@@ -94,39 +126,24 @@ With no evidence K is 1 while the film is still several levels deep.
 YAML into `plecta_presets/` inside the dataset folder, never a path to the
 data.
 
-## Output
+## Outputs
 
-`Export` writes `*_depth.json` (instances, crossings with their scores, the
-full report), `*_centerlines3d.csv` (one row per point; under PLECTA-DEM's bending
-height model the per-point heights are in the JSON's `z_profile`, the CSV carries
-each filament's mean), `*_tubes.ply` / `*_tubes.obj`, and `*_resem.png`.
+`Export` writes, into the folder chosen in the app or by default `exports/` in this folder:
 
-## Reference run
+* `*_depth.json`: instances, crossings with their scores, the full report;
+* `*_centerlines3d.csv`: one row per point;
+* `*_tubes.ply` and `*_tubes.obj`: the tube meshes;
+* `*_resem.png`: the re-rendered SEM.
 
-`B58-B3-S2_100_Electron_TLD_Custom_1.66_um__manual`: 307 filaments, 414
-crossings of which 307 decided and 107 abstained, 1.08 nm/px. Measured
-2026-09-24 on this machine:
+## Tests
 
-| setting | K | stack levels | film | interpenetrating |
-|---|---|---|---|---|
-| defaults | 6 | 7 | 123.5 px, 133.5 nm | 189 |
-| grazing overlaps cleared | 6 | 10 | 161.6 px, 174.6 nm | 0 |
-| bending, now in PLECTA-DEM | 6 | 5 by height, 7 by order | 73.4 px, 79.4 nm | 356 |
-| exact solver | 14 | 15 | 224.6 px, 242.7 nm | 137 |
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q            # about 130 tests, ~15 s
+python -m unittest discover -s tests -t .          # the same suite without pytest
+```
 
-A default run takes about 1.6 s, half of it measuring the width.
-`tests/test_pipeline.py::TestReferenceNumbers` pins the annotated-width run
-with grazing overlaps cleared (10 levels, 142.8 px) and skips where the data is
-absent; set `PLECTA_APP_SCENE` to point it elsewhere.
-
-## Documents
-
-The documents are local, in `C:\Repos\reports`: `plecta\method.html` and
-`plecta_app\guide.html` (what is computed, with figures), `plecta_dem\bending.html`
-(the bending height model, now PLECTA-DEM's), `plecta_app\architecture.html` (how the code is laid
-out), `plecta_app\verification.md` (what was measured) and
-`plecta_app\parameters.md`, which `plecta_app\tools\generate_parameter_reference.py`
-writes from the code and `tests/test_reference.py` checks is current.
+Tests that need the private reference annotation skip when it is absent; set
+`PLECTA_APP_SCENE` to point them at a copy.
 
 ## Layout
 
@@ -148,3 +165,28 @@ plecta_app/
 web/                vanilla ES modules, no build step
 tests/              unittest suite, incl. the PLECTA interface contract
 ```
+
+## Place in the SEM-to-DEM pipeline
+
+```
+CNT SEM -> PLECTA -> PLECTA app -> PLECTA-DEM -> CNT DEM (waLBerla)
+```
+
+* **CNT SEM** ([Jorallan/CNT_SEM](https://github.com/Jorallan/CNT_SEM):
+  CycleGAN, UNet, synthetic SEM, annotation tooling) supplies real or synthetic
+  SEM images and segmentations, which become the masks PLECTA reads.
+* **PLECTA** ([Jorallan/PLECTA](https://github.com/Jorallan/PLECTA)) turns a
+  mask into filament instances and supplies the depth physics.
+* **PLECTA app** (this repository) is the local web UI around PLECTA: inspect,
+  adjust and export the depth reconstruction.
+* **PLECTA-DEM** takes the reconstruction, with the bending height model, and
+  builds DEM film geometry. Its own app runs on this one.
+* **CNT DEM** (separate repository, built on waLBerla) simulates the film.
+
+## Citation and licence
+
+Author: Oday Allan, University of Twente. No citation file is published for
+this repository yet; until one is, please cite PLECTA
+(<https://doi.org/10.5281/zenodo.22687992>) and link this repository.
+
+Licence: to be decided.
