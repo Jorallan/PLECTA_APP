@@ -1,14 +1,12 @@
 """The depth physics, taken from PLECTA rather than reimplemented here.
 
-This module used to be a port of `plecta/depth.py`. It is now an adapter: the
-crossings, the evidence, the ordering, the layers and the heights all come from
-PLECTA itself, so there is one implementation of the physics and changing it
-means changing one repository.
+This module is an adapter: the crossings, the evidence, the ordering, the
+layers and the heights all come from PLECTA itself, so there is one
+implementation of the physics.
 
-What stays on this side is the shape the UI wants — a small wrapper that scores
-every crossing in one call, and the convenience of importing everything the
-pipeline needs from a single name. Anything that decides geometry lives in
-PLECTA.
+What lives here is the shape the UI wants: a small wrapper that scores every
+crossing in one call, and a single import point for everything the pipeline
+needs. Anything that decides geometry lives in PLECTA.
 
 Finding PLECTA: an installed `plecta` package wins; otherwise a checkout named
 by `PLECTA_SOURCE`, or one sitting beside this repository. Only `numpy` and

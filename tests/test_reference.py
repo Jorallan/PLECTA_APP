@@ -25,10 +25,9 @@ QUOTED_CONSTANTS = {
 }
 
 ROOT = Path(__file__).resolve().parent.parent
-# Both live outside the repository, with the rest of the documentation, in
-# the reports folder beside this checkout (C:\Repos\reports\plecta_app;
-# PLECTA_REPORTS names another reports folder), so neither exists in a fresh
-# clone.
+# The generated parameter reference and its generator are not part of this
+# repository. PLECTA_REPORTS names the folder that holds them (a `plecta_app`
+# subfolder); the test that needs them skips when they are absent.
 REPORTS = Path(os.environ.get("PLECTA_REPORTS", ROOT.parent / "reports"))
 DOC = REPORTS / "plecta_app" / "parameters.md"
 GENERATOR = REPORTS / "plecta_app" / "tools" / "generate_parameter_reference.py"

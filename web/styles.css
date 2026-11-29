@@ -163,8 +163,7 @@ aside::-webkit-scrollbar-thumb:hover { background: #383a3e; }
 
 /* ── panels ─────────────────────────────────────────────────────────────── */
 
-/* One boundary device per edge. This used to carry a background change, a
-   border AND a heading rule, all saying the same thing three times. */
+/* One boundary device per edge: a background change, not a border and a rule. */
 section.block {
   margin-bottom: var(--s2);
   border-radius: var(--r-surface);

@@ -15,9 +15,9 @@ from plecta_app import depth as D
 from plecta_app.pipeline import Engine
 from plecta_app.settings import Settings, coerce
 
-# The annotation these numbers were measured on. Not shipped -- set
-# PLECTA_APP_SCENE to point somewhere else, and every test that needs it skips
-# when it is not there, so a clone still passes.
+# The annotation these numbers were measured on. Not shipped: set
+# PLECTA_APP_SCENE to point somewhere else. Every test that needs it skips when
+# it is absent, so a fresh clone still passes.
 REFERENCE_SCENE = Path(os.environ.get(
     "PLECTA_APP_SCENE",
     r"C:\Repos\data\datasets\real\manual annotation"
@@ -318,48 +318,25 @@ class TestReferenceNumbers(unittest.TestCase):
     """
 
     def test_headline_numbers_are_unchanged(self):
-        """Re-measured 2026-08-23. Two things moved, both deliberate.
+        """Headline numbers on the reference annotation, annotated widths,
+        grazing overlaps cleared.
 
-        1. PLECTA replaced the evidence rule. The two-channel score
-           `s = 2.446*tanh(F_I) + 1.576*tanh(F_S)` became ONE intensity
-           channel, `s = 2 * F_inf`, with
+        The evidence score is `s = 2 * F_inf` with
 
-               F_inf = (|m_c - m_j| - |m_c - m_i|)
-                       / max(|m_i - m_j|, 2 * sigma_hat)
+            F_inf = (|m_c - m_j| - |m_c - m_i|)
+                    / max(|m_i - m_j|, 2 * sigma_hat)
 
-           and `sigma_hat = 1.4826 * MAD` of the within-rod flank residuals,
-           sampled over a FLAT 7.5 px core that reads no radius at all. The
-           old rule's 0.02 denominator floor saturated the feature at +/-1
-           for any rod separation above 0.02 grey levels — far below image
-           noise — where |2*F| >= 1.98 meant it could not abstain at all.
-           The sharpness channel went with it: it decided 0.2% of real
-           crossings and changed zero directions across 2649.
+        and `sigma_hat = 1.4826 * MAD` of the within-rod flank residuals,
+        sampled over a flat 7.5 px core. Since |s| <= 2 by construction, the
+        abstention threshold `abstain_score` = 0.40 is 20% of the attainable
+        range. The app must pass the whole parameter set to
+        `apply_abstention(crossings, params=params)`: handing the band to the
+        positional `band=` slot drives only the legacy rules and applies a
+        different threshold (|s| >= 0.6190), which decides fewer crossings.
 
-           PLECTA's measured headline, on 20 held-out optically-rendered
-           scenes (1355 crossings, seeds disjoint from all tuning): the SAME
-           accuracy at the same coverage (+0.0025, 95% CI [-0.0042, +0.0079])
-           with confidence-ranking AUC 0.7772 -> 0.8698. Same accuracy,
-           better-ordered confidence, simpler evidence path — NOT more
-           accurate.
-
-        2. This app was applying the wrong threshold, and had been since the
-           rule changed. `apply_abstention(crossings, params.abstain_band)`
-           put 0.15 into the POSITIONAL `band=` slot, which drives only the
-           two legacy rules; it converted to |s| >= 0.6190 while PLECTA ships
-           |s| >= `abstain_score` = 0.40. Since |s| = |2*F_inf| <= 2 by
-           construction, 0.6190 is 31% of the entire attainable range rather
-           than the calibrated 20%. The call is now
-           `apply_abstention(crossings, params=params)`.
-
-               n_decided 258 (app as it stood) -> 307 (correct)
-
-        Against the previous pinning (378 / 36 / 76 / 7 raw cycles / 74
-        components / K 7 / 159.8 px): fewer decided relations means fewer
-        precedence constraints, so K falls 7 -> 6, components rise 74 -> 88,
-        flips fall 76 -> 57 and the film comes out thinner, 142.771 px.
-        `n_instances`, `n_crossings`, `n_grazing_overlaps`, `n_stack_levels`
-        and the empty clearance violations are unchanged, so the geometry and
-        the crossing set are the same scene as before.
+        Fewer decided relations mean fewer precedence constraints, so these
+        counts (307 decided of 414, K 6, 88 components, 142.771 px) move
+        together if the threshold does.
         """
         if not REFERENCE_SCENE.is_dir():
             self.skipTest("reference dataset not present")
@@ -392,19 +369,11 @@ class TestReferenceNumbers(unittest.TestCase):
         self.assertIn("plecta", depth.source().lower().replace("\\", "/"))
 
     def test_with_no_grayscale_k_is_one_and_the_film_is_not_flat(self):
-        """The README's claim about K, pinned so it cannot go stale unnoticed.
+        """With no grayscale, K is 1 while the film is still several levels deep.
 
-        This one already had: it read "with no grayscale, K is 1 and the stack
-        is still 20 deep", which was measured under `id_based` and stayed in
-        the document after `compact` became the default. 20 is still reachable
-        — it is what `id_based` gives — but it stopped describing what the app
-        does out of the box, and nothing failed to say so. Hence this test.
-
-        Measured 2026-08-24 on the reference annotation with its grayscale
-        removed, `Clear grazing overlaps too` on:
-
-            414 crossings, 0 decided, K = 1, 5 stack levels, 85.9 px thick
-            (`compact`); 20 stack levels, 273.9 px (`id_based`)
+        With the annotation alone and `Clear grazing overlaps too` on, nothing
+        is decided (414 crossings abstain), K = 1, and the film has 5 stack
+        levels, 85.9 px thick (`compact`), or 20 levels, 273.9 px (`id_based`).
 
         The point being pinned is the INEQUALITY, not the constants: K counts
         only what the evidence decided, so with no evidence it collapses to 1

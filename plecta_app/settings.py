@@ -184,7 +184,7 @@ CATALOG: List[Dict[str, Any]] = [
              "is the default. Two rods can overlap in projection without their "
              "axes ever crossing, and off those pairs stay free -- the gate then "
              "REPORTS the interpenetration that leaves (189 pairs on the reference "
-             "scene at the defaults, measured 2026-09-24, counted by height, r_i + "
+             "scene at the defaults, measured on that scene, counted by height, r_i + "
              "r_j; 170 of them interpenetrate in 3-D). On, they are cleared too, "
              "as abstained pairs: clearance, no opinion about which is on top."},
     {"name": "undecided_order", "kind": "choice", "group": "Depth",

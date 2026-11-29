@@ -13,11 +13,9 @@ export function init() {
   // Panels written into index.html rather than generated from CATALOG need the
   // fold behaviour attached explicitly; each carries a data-group, so
   // restoreCollapse remembers them across a reload like the generated ones.
-  // Named individually until 2026-09-08, which meant a panel added to the
-  // markup later took a pointer cursor and a chevron without folding at all --
-  // an affordance that was not telling the truth. Every section with a
-  // data-group is wired instead, and wireCollapse is idempotent, so the
-  // generated ones are unaffected however many times this runs.
+  // Every section with a data-group is wired, so a panel added to the markup
+  // later folds without extra code. wireCollapse is idempotent, so the
+  // generated sections are unaffected however many times this runs.
   for (const section of document.querySelectorAll("section.block[data-group]")) {
     wireCollapse(section);
   }

@@ -3,8 +3,8 @@
 The settings already describe themselves in `settings.CATALOG`; this is the
 other half — what each number in a result MEANS, and which of the fixed
 constants are deliberately not parameters. Kept next to the code rather than in
-the document, so the generator (C:/Repos/reports/plecta_app/tools/) cannot drift from what
-the pipeline actually emits (`tests/test_reference.py` enforces both).
+the document, so a generated reference cannot drift from what the pipeline
+actually emits (`tests/test_reference.py` enforces both).
 """
 from __future__ import annotations
 
