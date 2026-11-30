@@ -189,4 +189,4 @@ Author: Oday Allan, University of Twente. No citation file is published for
 this repository yet; until one is, please cite PLECTA
 (<https://doi.org/10.5281/zenodo.22687992>) and link this repository.
 
-Licence: to be decided.
+Licence: MIT (see [LICENSE](LICENSE)).
